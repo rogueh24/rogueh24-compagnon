@@ -12,8 +12,8 @@
       <div class="brand">
         <span class="badge-logo">R24</span>
         <div>
-          <h1>Compagnon PC <span class="ver">v0.2.0</span></h1>
-          <p class="subtitle">Bibliothèque locale ↔ Backlog rogueh24.fr ↔ Dock OBS</p>
+          <h1>Compagnon PC <span class="ver" id="app-ver">v0.3.0</span></h1>
+          <p class="subtitle">Steam, Epic, GOG, Playnite, Xbox, Ubisoft &amp; EA ↔ Backlog rogueh24.fr</p>
         </div>
       </div>
       <div class="topbar-actions">
@@ -32,6 +32,11 @@
       <div class="active-timer" id="active-timer">00:00</div>
     </section>
 
+    <div id="update-banner" class="update-banner" hidden role="status">
+      <span id="update-text">Nouvelle version disponible.</span>
+      <a id="update-link" class="btn btn-pri btn-sm" href="https://github.com/rogueh24/rogueh24-compagnon/releases/latest" target="_blank" rel="noopener noreferrer">Télécharger</a>
+    </div>
+
     <section class="stats-grid" aria-label="Compteurs par boutique">
       <div class="stat-card">
         <span class="stat-label">Total détecté</span>
@@ -48,6 +53,10 @@
       <div class="stat-card">
         <span class="stat-label">GOG</span>
         <strong class="stat-val" id="count-gog">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Xbox / Autres</span>
+        <strong class="stat-val" id="count-autres">0</strong>
       </div>
       <div class="stat-card">
         <span class="stat-label">Testés RH24</span>
@@ -68,6 +77,9 @@
               <option value="steam">Steam</option>
               <option value="epic">Epic</option>
               <option value="gog">GOG</option>
+              <option value="xbox">Xbox / Game Pass</option>
+              <option value="ubisoft">Ubisoft Connect</option>
+              <option value="ea">EA App</option>
               <option value="playnite">Playnite</option>
             </select>
             <label class="check-inline">
@@ -121,6 +133,16 @@
           <div><strong>Catalogue tests :</strong> <span id="info-catalog">—</span></div>
           <div><strong>Dernière synchro :</strong> <span id="info-sync">jamais</span></div>
           <div><strong>Pont OBS :</strong> <span id="info-obs">inactif</span></div>
+        </div>
+        <hr class="sep">
+        <div class="history-box">
+          <div class="history-head">
+            <h3>Sessions récentes</h3>
+            <span class="pill-small" id="history-week">0 min / 7 j</span>
+          </div>
+          <ul id="history-list" class="history-list">
+            <li class="history-empty">Aucune session enregistrée.</li>
+          </ul>
         </div>
         <p class="note-sec">
           Stockage local uniquement dans <code>%APPDATA%\Rogueh24Compagnon\config.json</code>.

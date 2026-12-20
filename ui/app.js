@@ -145,10 +145,21 @@ function renderJeux() {
 
 function renderEtat(data) {
   dernierEtat = data;
+  if (data.version && el("app-ver")) {
+    el("app-ver").textContent = `v${data.version}`;
+  }
   el("count-total").textContent = String(data.total || 0);
   el("count-steam").textContent = String((data.counts && data.counts.steam) || 0);
   el("count-epic").textContent = String((data.counts && data.counts.epic) || 0);
   el("count-gog").textContent = String((data.counts && data.counts.gog) || 0);
+  const autres =
+    ((data.counts && data.counts.xbox) || 0) +
+    ((data.counts && data.counts.ubisoft) || 0) +
+    ((data.counts && data.counts.ea) || 0) +
+    ((data.counts && data.counts.playnite) || 0);
+  if (el("count-autres")) {
+    el("count-autres").textContent = String(autres);
+  }
   el("count-tests").textContent = String(data.matched_tests || 0);
 
   const banner = el("active-banner");
@@ -160,9 +171,11 @@ function renderEtat(data) {
   } else {
     banner.classList.remove("is-playing");
     el("active-title").textContent = "Aucun jeu en cours détecté";
-    el("active-meta").textContent = "Surveillance locale des launchers Steam, Epic, GOG et Playnite";
+    el("active-meta").textContent = "Surveillance locale : Steam, Epic, GOG, Playnite, Xbox, Ubisoft et EA";
     el("active-timer").textContent = "00:00";
   }
+
+  renderHistorique(data.history);
 
   el("info-catalog").textContent = data.tests_count ? `${data.tests_count} tests en cache` : "indisponible";
   if (data.last_sync) {
@@ -281,5 +294,54 @@ if (params.get("theme") === "dark" || params.get("theme") === "light") {
   document.documentElement.setAttribute("data-theme", params.get("theme"));
 }
 
+function renderHistorique(hist) {
+  const weekEl = el("history-week");
+  const listEl = el("history-list");
+  if (!weekEl || !listEl) return;
+  const h = hist || { week_minutes: 0, week_sessions: 0, recent: [] };
+  const dur = h.week_minutes > 0 ? formaterMinutes(h.week_minutes) : "0 min";
+  const nb = h.week_sessions || 0;
+  weekEl.textContent = `${dur} · ${nb} sess. / 7 j`;
+
+  listEl.textContent = "";
+  const items = (h.recent || []).slice(0, 5);
+  if (items.length === 0) {
+    const li = document.createElement("li");
+    li.className = "history-empty";
+    li.textContent = "Aucune session enregistrée.";
+    listEl.appendChild(li);
+    return;
+  }
+  for (const s of items) {
+    const li = document.createElement("li");
+    const t = document.createElement("span");
+    t.className = "h-title";
+    t.textContent = s.title || s.key;
+    t.title = t.textContent;
+    const d = document.createElement("span");
+    d.className = "h-dur";
+    d.textContent = formaterMinutes(s.minutes);
+    li.appendChild(t);
+    li.appendChild(d);
+    listEl.appendChild(li);
+  }
+}
+
+async function verifierMiseAJour() {
+  try {
+    const resp = await fetch("/api/update");
+    const data = await resp.json();
+    const banner = el("update-banner");
+    if (banner && data && data.update_available && data.latest) {
+      el("update-text").textContent = `Nouvelle version v${data.latest} disponible (actuelle : v${data.current}).`;
+      el("update-link").href = data.url || "https://github.com/rogueh24/rogueh24-compagnon/releases/latest";
+      banner.hidden = false;
+    }
+  } catch (e) {
+    // Vérification silencieuse : aucune erreur affichée hors ligne
+  }
+}
+
 chargerEtat();
+verifierMiseAJour();
 setInterval(chargerEtat, 5000);

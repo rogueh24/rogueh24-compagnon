@@ -212,10 +212,55 @@ class TestDesktop(unittest.TestCase):
                 data = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(data["ok"])
                 self.assertIn("autostart", data["config"])
+                self.assertEqual(data["version"], config.APP_VERSION)
+                self.assertIn("history", data)
+                self.assertIn("week_minutes", data["history"])
+                for store in ("steam", "epic", "gog", "playnite", "xbox", "ubisoft", "ea"):
+                    self.assertIn(store, data["counts"])
         finally:
             stop_event.set()
             srv.shutdown()
             srv.server_close()
+
+
+class TestNouvellesFonctionsV03(unittest.TestCase):
+    def test_scanner_xbox_xml(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            racine = Path(tmp) / "XboxGames"
+            content = racine / "ForzaHorizon5" / "Content"
+            content.mkdir(parents=True)
+            cfg_xml = '''<?xml version="1.0" encoding="utf-8"?>
+<Game configVersion="1">
+  <Identity Name="Microsoft.624F8B84B80" Publisher="CN=Microsoft" Version="1.0.0.0"/>
+  <ShellVisuals DefaultDisplayName="Forza Horizon 5" PublisherDisplayName="Xbox Game Studios"/>
+</Game>
+'''
+            (content / "MicrosoftGame.config").write_text(cfg_xml, encoding="utf-8")
+            jeux = scanner.scanner_xbox([racine])
+            self.assertEqual(len(jeux), 1)
+            self.assertEqual(jeux[0]["store"], "xbox")
+            self.assertEqual(jeux[0]["title"], "Forza Horizon 5")
+            self.assertEqual(jeux[0]["store_id"], "Microsoft.624F8B84B80")
+
+    def test_comparer_versions(self):
+        self.assertTrue(client_site.comparer_versions("0.3.0", "v0.3.1"))
+        self.assertTrue(client_site.comparer_versions("0.3.0", "0.4.0"))
+        self.assertTrue(client_site.comparer_versions("0.3.9", "0.10.0"))
+        self.assertFalse(client_site.comparer_versions("0.3.0", "v0.3.0"))
+        self.assertFalse(client_site.comparer_versions("0.3.1", "0.3.0"))
+
+    def test_historique_sessions_et_resume_7j(self):
+        now = 1_800_000_000
+        h = []
+        h = config.ajouter_historique(h, "steam:1", "Hades", "steam", 45, ts=now - 3600)
+        h = config.ajouter_historique(h, "xbox:2", "Halo", "xbox", 90, ts=now - 2 * 86400)
+        h = config.ajouter_historique(h, "gog:3", "Witcher 3", "gog", 120, ts=now - 10 * 86400)
+        h = config.ajouter_historique(h, "steam:4", "Zero", "steam", 0, ts=now)
+        res = config.resumer_historique(h, now=now)
+        self.assertEqual(res["total_sessions"], 3)
+        self.assertEqual(res["week_sessions"], 2)
+        self.assertEqual(res["week_minutes"], 135)
+        self.assertEqual(res["recent"][0]["title"], "Hades")
 
 
 if __name__ == "__main__":

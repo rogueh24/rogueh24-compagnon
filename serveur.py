@@ -14,8 +14,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import autostart
-from client_site import charger_index_tests, ping, sync_games, trouver_test_par_titre
-from config import charger_config, charger_sessions, config_publique, sauvegarder_config, sauvegarder_sessions
+from client_site import charger_index_tests, ping, sync_games, trouver_test_par_titre, verifier_mise_a_jour
+from config import (
+    APP_VERSION,
+    ajouter_historique,
+    charger_config,
+    charger_historique,
+    charger_sessions,
+    config_publique,
+    resumer_historique,
+    sauvegarder_config,
+    sauvegarder_historique,
+    sauvegarder_sessions,
+)
 from detecteur import SuiveurSession
 from pont_obs import mettre_a_jour_jeu_obs
 from scanner import scanner_tout
@@ -48,14 +59,17 @@ class EtatCompagnon:
         self.lock = threading.Lock()
         self.cfg = charger_config()
         self.sessions = charger_sessions()
+        self.historique = charger_historique()
         self.suiveur = SuiveurSession()
         self.jeux: list[dict] = []
-        self.compteurs: dict = {"steam": 0, "epic": 0, "gog": 0, "playnite": 0}
+        self.compteurs: dict = {"steam": 0, "epic": 0, "gog": 0, "playnite": 0, "xbox": 0, "ubisoft": 0, "ea": 0}
         self.index_tests: dict = {}
         self.last_scan: int = 0
         self.last_sync: dict | None = None
         self.last_obs: dict | None = None
         self.obs_dernier_titre: str | None = None
+        self.update_cache: dict | None = None
+        self.update_checked_at: float = 0.0
 
     def enrichir_jeux(self) -> list[dict]:
         resultat = []
@@ -91,6 +105,15 @@ class EtatCompagnon:
                 cle = terminee["key"]
                 self.sessions[cle] = int(self.sessions.get(cle, 0)) + int(terminee["minutes"])
                 sauvegarder_sessions(self.sessions)
+                jeu_meta = next((x for x in jeux if x["key"] == cle), None)
+                self.historique = ajouter_historique(
+                    self.historique,
+                    cle,
+                    (jeu_meta or {}).get("title") or cle,
+                    (jeu_meta or {}).get("store") or "pc",
+                    int(terminee["minutes"]),
+                )
+                sauvegarder_historique(self.historique)
             titre_actif = actif["title"] if actif else None
             doit_obs = cfg.get("obs_bridge") and titre_actif and titre_actif != self.obs_dernier_titre
             if doit_obs:
@@ -114,17 +137,29 @@ class EtatCompagnon:
             tests_trouves = sum(1 for j in jeux if j.get("rh24_test"))
             return {
                 "ok": True,
+                "version": APP_VERSION,
                 "active_game": self.suiveur.etat(),
                 "games": jeux,
                 "counts": dict(self.compteurs),
                 "total": len(jeux),
                 "tests_count": len(self.index_tests),
                 "matched_tests": tests_trouves,
+                "history": resumer_historique(self.historique),
                 "last_scan": self.last_scan,
                 "last_sync": self.last_sync,
                 "last_obs": self.last_obs,
                 "config": {**config_publique(self.cfg), "autostart": autostart.est_actif()},
             }
+
+    def verifier_update(self, forcer: bool = False) -> dict:
+        with self.lock:
+            if not forcer and self.update_cache is not None and (time.time() - self.update_checked_at) < 3600:
+                return self.update_cache
+        res = verifier_mise_a_jour(APP_VERSION)
+        with self.lock:
+            self.update_cache = res
+            self.update_checked_at = time.time()
+        return res
 
     def maj_config(self, payload: dict) -> dict:
         with self.lock:
@@ -206,6 +241,8 @@ def creer_handler(etat: EtatCompagnon, port: int):
             chemin = self.path.split("?", 1)[0]
             if chemin == "/api/etat":
                 return self._envoyer_json(200, etat.etat_json())
+            if chemin == "/api/update":
+                return self._envoyer_json(200, etat.verifier_update())
             if chemin in ("/", "/index.html"):
                 f = UI_DIR / "index.html"
             elif chemin.startswith("/ui/"):

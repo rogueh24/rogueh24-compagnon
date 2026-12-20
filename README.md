@@ -1,4 +1,4 @@
-# Compagnon PC Rogueh24 (v0.2.0 — Application Windows)
+# Compagnon PC Rogueh24 (v0.3.0 — Application Windows)
 
 Application Windows autonome pour relier votre bibliothèque de jeux PC à votre backlog [rogueh24.fr](https://rogueh24.fr) et, en option, à votre dock OBS — **sans rien installer ni Python requis**.
 
@@ -16,7 +16,12 @@ Application Windows autonome pour relier votre bibliothèque de jeux PC à votre
   - **Steam** : registre `HKCU\Software\Valve\Steam`, `libraryfolders.vdf`, `appmanifest_*.acf`, et temps de jeu dans `userdata/*/config/localconfig.vdf` (outils/runtimes exclus automatiquement).
   - **Epic Games** : `C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests\*.item`.
   - **GOG** : registre `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\*`.
+  - **Xbox / PC Game Pass** : `XboxGames\*\Content\MicrosoftGame.config` sur tous les lecteurs locaux.
+  - **Ubisoft Connect** : registre `HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\*`.
+  - **EA App / Origin** : registre `HKLM\SOFTWARE\WOW6432Node\Electronic Arts\*` et `EA Games\*`.
   - **Playnite** : `%APPDATA%\Playnite\library\games` ou `%LOCALAPPDATA%\Playnite\library\games`.
+- **Historique des sessions** : conserve localement les 200 dernières sessions jouées (`history.json`) avec cumul des 7 derniers jours.
+- **Vérification de mise à jour** : interroge silencieusement la dernière release GitHub publique (cache 1 h) et affiche un bandeau discret si une version plus récente est disponible.
 - **Détection du jeu en cours** : surveille les processus Windows (`ctypes` `kernel32`, zéro dépendance) et suit la durée de session.
 - **Croisement avec les tests Rogueh24** : lit et met en cache (6 h) `https://rogueh24.fr/wp-content/uploads/rh24/recherche.json` pour afficher la note et le lien vers le test de chaque jeu PC détecté.
 - **Synchro Backlog** : communique avec les endpoints REST `rogueh24/v1/compagnon/ping` et `/sync` de `rogueh24-ultimate` (actifs en ligne depuis **`v6.10.466`**) via un **Mot de passe d'application WordPress** (stocké localement dans `%APPDATA%\Rogueh24Compagnon\config.json`, jamais renvoyé au navigateur ni commité).
@@ -35,7 +40,7 @@ python -X utf8 -m unittest discover -s tests -v
 python -X utf8 build_exe.py
 ```
 
-## Limites connues (v0.2.0)
+## Limites connues (v0.3.0)
 
 - Binaire non signé (avertissement SmartScreen au premier lancement).
 - Connexion via Mot de passe d'application WordPress (un bouton « Connecter mon compte en 1 clic » est prévu dans une prochaine version).

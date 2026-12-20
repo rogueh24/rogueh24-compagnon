@@ -5,6 +5,10 @@ Exécutable directement : `python -X utf8 scanner.py`.
 """
 import json
 import os
+import re
+import string
+import unicodedata
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 try:
@@ -409,15 +413,193 @@ def scanner_playnite(dossiers: list[Path] | None = None) -> list[dict]:
     return jeux
 
 
-def scanner_tout() -> dict:
-    """Lance tous les scanners et renvoie une liste triée + les compteurs."""
+def _normaliser_titre_dedup(titre: str) -> str:
+    s = unicodedata.normalize("NFD", str(titre or ""))
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+
+
+def _dossiers_xbox_defaut() -> list[Path]:
+    dossiers = []
+    if os.name == "nt":
+        for lettre in string.ascii_uppercase:
+            p = Path(f"{lettre}:\\XboxGames")
+            if p.is_dir():
+                dossiers.append(p)
+    return dossiers
+
+
+def scanner_xbox(dossiers: list[Path] | None = None) -> list[dict]:
+    """Détecte les jeux Xbox / PC Game Pass installés via Content/MicrosoftGame.config."""
+    candidats = dossiers if dossiers is not None else _dossiers_xbox_defaut()
     jeux = []
-    jeux.extend(scanner_steam())
-    jeux.extend(scanner_epic())
-    jeux.extend(scanner_gog())
-    jeux.extend(scanner_playnite())
+    vus = set()
+    for racine in candidats:
+        if not racine.is_dir():
+            continue
+        try:
+            sous_dossiers = sorted(racine.iterdir())
+        except OSError:
+            continue
+        for d in sous_dossiers:
+            if not d.is_dir():
+                continue
+            content_dir = d / "Content"
+            cfg = content_dir / "MicrosoftGame.config"
+            if not cfg.is_file():
+                continue
+            titre = ""
+            store_id = d.name
+            try:
+                tree = ET.parse(cfg)
+                root = tree.getroot()
+                # Ignorer les namespaces XML éventuels
+                for elem in root.iter():
+                    tag = elem.tag.split("}")[-1]
+                    if tag == "ShellVisuals" and elem.attrib.get("DefaultDisplayName"):
+                        titre = str(elem.attrib["DefaultDisplayName"]).strip()
+                    elif tag == "Identity" and elem.attrib.get("Name"):
+                        store_id = str(elem.attrib["Name"]).strip()
+                    elif not titre and tag == "DisplayName" and elem.text:
+                        titre = elem.text.strip()
+            except (ET.ParseError, OSError):
+                continue
+            # Éviter les clés ressources ms-resource:
+            if not titre or titre.lower().startswith("ms-resource:"):
+                titre = d.name.strip()
+            if not titre or store_id in vus:
+                continue
+            vus.add(store_id)
+            jeux.append({
+                "key": f"xbox:{store_id[:48]}",
+                "store": "xbox",
+                "store_id": store_id[:48],
+                "steam_appid": 0,
+                "title": titre,
+                "install_dir": str(content_dir),
+                "size_bytes": 0,
+                "last_updated": 0,
+                "playtime_minutes": 0,
+                "last_played": 0,
+            })
+    return jeux
+
+
+def scanner_ubisoft() -> list[dict]:
+    """Détecte les jeux Ubisoft Connect installés via le registre Windows."""
+    if winreg is None:
+        return []
+    jeux = []
+    vus = set()
+    chemin = r"SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs"
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, chemin) as key:
+            nb = winreg.QueryInfoKey(key)[0]
+            for i in range(nb):
+                sub_id = winreg.EnumKey(key, i)
+                try:
+                    with winreg.OpenKey(key, sub_id) as sk:
+                        install_dir, _ = winreg.QueryValueEx(sk, "InstallDir")
+                except OSError:
+                    continue
+                p = Path(str(install_dir or "").strip().rstrip("\\/"))
+                if not p.name or not p.is_dir() or sub_id in vus:
+                    continue
+                vus.add(sub_id)
+                titre = re.sub(r"[_]+", " ", p.name).strip()
+                jeux.append({
+                    "key": f"ubisoft:{sub_id}",
+                    "store": "ubisoft",
+                    "store_id": sub_id,
+                    "steam_appid": 0,
+                    "title": titre,
+                    "install_dir": str(p),
+                    "size_bytes": 0,
+                    "last_updated": 0,
+                    "playtime_minutes": 0,
+                    "last_played": 0,
+                })
+    except OSError:
+        pass
+    return jeux
+
+
+def scanner_ea() -> list[dict]:
+    """Détecte les jeux EA App / Origin installés via le registre Windows."""
+    if winreg is None:
+        return []
+    exclus = {"ea desktop", "origin", "core", "ea games", "electronic arts", "installer", "redist"}
+    jeux = []
+    vus = set()
+    for racine_cle in (r"SOFTWARE\WOW6432Node\Electronic Arts", r"SOFTWARE\WOW6432Node\EA Games"):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, racine_cle) as key:
+                nb = winreg.QueryInfoKey(key)[0]
+                for i in range(nb):
+                    nom = winreg.EnumKey(key, i)
+                    if nom.lower().strip() in exclus:
+                        continue
+                    try:
+                        with winreg.OpenKey(key, nom) as sk:
+                            install_dir = ""
+                            for val_name in ("Install Dir", "InstallDir"):
+                                try:
+                                    v, _ = winreg.QueryValueEx(sk, val_name)
+                                    if v:
+                                        install_dir = str(v).strip()
+                                        break
+                                except OSError:
+                                    continue
+                    except OSError:
+                        continue
+                    p = Path(install_dir.rstrip("\\/")) if install_dir else None
+                    if not p or not p.is_dir():
+                        continue
+                    sid = _normaliser_titre_dedup(nom).replace(" ", "-")[:40]
+                    if not sid or sid in vus:
+                        continue
+                    vus.add(sid)
+                    jeux.append({
+                        "key": f"ea:{sid}",
+                        "store": "ea",
+                        "store_id": sid,
+                        "steam_appid": 0,
+                        "title": nom.strip(),
+                        "install_dir": str(p),
+                        "size_bytes": 0,
+                        "last_updated": 0,
+                        "playtime_minutes": 0,
+                        "last_played": 0,
+                    })
+        except OSError:
+            continue
+    return jeux
+
+
+def scanner_tout() -> dict:
+    """Lance tous les scanners (7 boutiques), déduplique par titre et renvoie compteurs."""
+    bruts = []
+    bruts.extend(scanner_steam())
+    bruts.extend(scanner_epic())
+    bruts.extend(scanner_gog())
+    bruts.extend(scanner_xbox())
+    bruts.extend(scanner_ubisoft())
+    bruts.extend(scanner_ea())
+    bruts.extend(scanner_playnite())
+
+    # Déduplication par titre normalisé (la boutique la plus informative gagne : ordre ci-dessus)
+    jeux = []
+    vus_titres = set()
+    for j in bruts:
+        t_norm = _normaliser_titre_dedup(j.get("title", ""))
+        if t_norm and t_norm in vus_titres:
+            continue
+        if t_norm:
+            vus_titres.add(t_norm)
+        jeux.append(j)
+
     jeux.sort(key=lambda j: j["title"].lower())
-    compteurs = {"steam": 0, "epic": 0, "gog": 0, "playnite": 0}
+    compteurs = {"steam": 0, "epic": 0, "gog": 0, "playnite": 0, "xbox": 0, "ubisoft": 0, "ea": 0}
     for j in jeux:
         if j["store"] in compteurs:
             compteurs[j["store"]] += 1

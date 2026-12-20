@@ -1,7 +1,11 @@
 """Configuration locale et persistance des sessions (hors dépôt git)."""
 import json
 import os
+import time
 from pathlib import Path
+
+APP_VERSION = "0.3.0"
+MAX_HISTORIQUE = 200
 
 DEFAUT_CONFIG = {
     "site_url": "https://rogueh24.fr",
@@ -28,6 +32,10 @@ def chemin_config() -> Path:
 
 def chemin_sessions() -> Path:
     return dossier_donnees() / "sessions.json"
+
+
+def chemin_historique() -> Path:
+    return dossier_donnees() / "history.json"
 
 
 def chemin_cache_tests() -> Path:
@@ -114,3 +122,59 @@ def sauvegarder_sessions(sessions: dict, chemin: Path | None = None) -> None:
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(sessions, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, p)
+
+
+def charger_historique(chemin: Path | None = None) -> list[dict]:
+    """Charge l'historique des sessions jouées (liste triée du plus récent au plus ancien)."""
+    p = chemin or chemin_historique()
+    if not p.is_file():
+        return []
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return [x for x in data if isinstance(x, dict)] if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def sauvegarder_historique(hist: list[dict], chemin: Path | None = None) -> None:
+    p = chemin or chemin_historique()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(hist[:MAX_HISTORIQUE], ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def ajouter_historique(hist: list[dict], cle: str, titre: str, source: str, minutes: int, ts: int | None = None) -> list[dict]:
+    """Ajoute une session terminée en tête de l'historique (plafonné à MAX_HISTORIQUE)."""
+    mins = int(minutes or 0)
+    if mins <= 0:
+        return hist
+    entree = {
+        "key": str(cle),
+        "title": str(titre),
+        "store": str(source),
+        "minutes": mins,
+        "at": int(ts if ts is not None else time.time()),
+    }
+    nouvelle = [entree] + list(hist)
+    nouvelle.sort(key=lambda x: int(x.get("at") or 0), reverse=True)
+    return nouvelle[:MAX_HISTORIQUE]
+
+
+def resumer_historique(hist: list[dict], now: int | None = None) -> dict:
+    """Calcule le total des 7 derniers jours et les 10 dernières sessions."""
+    t = int(now if now is not None else time.time())
+    seuil_7j = t - 7 * 86400
+    week_min = 0
+    week_cnt = 0
+    for x in hist:
+        at = int(x.get("at") or 0)
+        if at >= seuil_7j:
+            week_min += int(x.get("minutes") or 0)
+            week_cnt += 1
+    return {
+        "week_minutes": week_min,
+        "week_sessions": week_cnt,
+        "total_sessions": len(hist),
+        "recent": hist[:10],
+    }

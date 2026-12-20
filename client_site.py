@@ -9,10 +9,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from config import chemin_cache_tests
+from config import APP_VERSION, chemin_cache_tests
 
 CACHE_TTL_SEC = 6 * 3600
-USER_AGENT = "Rogueh24-Compagnon/0.1.0"
+USER_AGENT = f"Rogueh24-Compagnon/{APP_VERSION}"
 
 
 def normaliser_titre_jeu(titre: str) -> str:
@@ -181,3 +181,44 @@ def sync_games(cfg: dict, games: list[dict]) -> dict:
         "unmatched": unmatched,
         "details": details,
     }
+
+
+def _tuple_version(v: str) -> tuple[int, ...]:
+    nums = re.findall(r"\d+", str(v or ""))
+    return tuple(int(x) for x in nums[:4]) if nums else (0,)
+
+
+def comparer_versions(courante: str, distante: str) -> bool:
+    """Retourne True si la version distante (ex. v0.3.1) est strictement supérieure à courante."""
+    tc = _tuple_version(courante)
+    td = _tuple_version(distante)
+    taille = max(len(tc), len(td))
+    tc = tc + (0,) * (taille - len(tc))
+    td = td + (0,) * (taille - len(td))
+    return td > tc
+
+
+def verifier_mise_a_jour(
+    version_courante: str = APP_VERSION,
+    repo: str = "rogueh24/rogueh24-compagnon",
+    timeout: int = 5,
+) -> dict:
+    """Vérifie silencieusement la dernière release GitHub publique."""
+    url = f"https://api.github.com/repos/{repo}/releases/latest"
+    req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"})
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        latest = str(data.get("tag_name") or "").lstrip("v").strip()
+        html_url = str(data.get("html_url") or f"https://github.com/{repo}/releases/latest")
+        if not latest:
+            return {"ok": False, "update_available": False, "current": version_courante}
+        return {
+            "ok": True,
+            "update_available": comparer_versions(version_courante, latest),
+            "current": version_courante,
+            "latest": latest,
+            "url": html_url,
+        }
+    except (OSError, URLError, ValueError) as err:
+        return {"ok": False, "update_available": False, "current": version_courante, "error": str(err)}
