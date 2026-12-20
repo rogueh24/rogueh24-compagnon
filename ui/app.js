@@ -1,0 +1,283 @@
+"use strict";
+
+let dernierEtat = null;
+let configChargee = false;
+
+const el = (id) => document.getElementById(id);
+
+function afficherToast(message, type = "ok") {
+  const t = el("toast");
+  t.textContent = message;
+  t.className = "toast " + (type === "err" ? "is-err" : "is-ok");
+  t.hidden = false;
+  clearTimeout(afficherToast._timer);
+  afficherToast._timer = setTimeout(() => { t.hidden = true; }, 6000);
+}
+
+function formaterMinutes(min) {
+  const m = Number(min) || 0;
+  if (m <= 0) return "—";
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return r ? `${h} h ${r}` : `${h} h`;
+}
+
+function formaterChrono(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  const pad = (x) => String(x).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`;
+}
+
+async function apiPost(url, payload = {}) {
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return resp.json();
+}
+
+function renderJeux() {
+  const cont = el("games-list");
+  cont.textContent = "";
+  if (!dernierEtat) return;
+
+  const q = el("search").value.trim().toLowerCase();
+  const store = el("filter-store").value;
+  const testedOnly = el("filter-tested").checked;
+
+  const filtres = (dernierEtat.games || []).filter((j) => {
+    if (store !== "all" && j.store !== store) return false;
+    if (testedOnly && !j.rh24_test) return false;
+    if (q && !String(j.title || "").toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  if (filtres.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-msg";
+    empty.textContent = "Aucun jeu ne correspond à ce filtre.";
+    cont.appendChild(empty);
+    return;
+  }
+
+  for (const j of filtres) {
+    const row = document.createElement("div");
+    row.className = "game-row" + (j.playing_now ? " is-playing" : "");
+
+    const main = document.createElement("div");
+    main.className = "game-main";
+
+    const titleLine = document.createElement("div");
+    titleLine.className = "game-title-line";
+
+    const tag = document.createElement("span");
+    tag.className = "store-tag";
+    tag.textContent = j.store;
+    titleLine.appendChild(tag);
+
+    const title = document.createElement("span");
+    title.className = "game-title";
+    title.textContent = j.title;
+    titleLine.appendChild(title);
+
+    if (j.rh24_test) {
+      const a = document.createElement("a");
+      a.className = "test-badge";
+      a.href = j.rh24_test.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      const noteTxt = j.rh24_test.note != null && j.rh24_test.note !== "" ? `${j.rh24_test.note}/10` : "Test";
+      a.textContent = noteTxt;
+      titleLine.appendChild(a);
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "game-meta";
+    const morceaux = [`ID ${j.store_id}`, `Temps : ${formaterMinutes(j.playtime_total_minutes)}`];
+    if (j.playing_now) morceaux.push("En cours");
+    meta.textContent = morceaux.join(" · ");
+
+    main.appendChild(titleLine);
+    main.appendChild(meta);
+
+    const actions = document.createElement("div");
+    actions.className = "game-actions";
+    const boutons = [
+      ["playing", "En cours"],
+      ["done", "Terminé"],
+    ];
+    for (const [st, lbl] of boutons) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn btn-sec btn-sm";
+      b.textContent = lbl;
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        try {
+          const res = await apiPost("/api/sync", { game_key: j.key, status: st });
+          if (res.ok) {
+            if (res.unmatched_count > 0) {
+              afficherToast(`« ${j.title} » n'est pas encore dans votre backlog en ligne.`, "err");
+            } else {
+              afficherToast(`« ${j.title} » mis à jour (${lbl}).`, "ok");
+            }
+          } else {
+            afficherToast(res.error || "Erreur de synchro.", "err");
+          }
+          chargerEtat();
+        } finally {
+          b.disabled = false;
+        }
+      });
+      actions.appendChild(b);
+    }
+
+    row.appendChild(main);
+    row.appendChild(actions);
+    cont.appendChild(row);
+  }
+}
+
+function renderEtat(data) {
+  dernierEtat = data;
+  el("count-total").textContent = String(data.total || 0);
+  el("count-steam").textContent = String((data.counts && data.counts.steam) || 0);
+  el("count-epic").textContent = String((data.counts && data.counts.epic) || 0);
+  el("count-gog").textContent = String((data.counts && data.counts.gog) || 0);
+  el("count-tests").textContent = String(data.matched_tests || 0);
+
+  const banner = el("active-banner");
+  if (data.active_game) {
+    banner.classList.add("is-playing");
+    el("active-title").textContent = data.active_game.title;
+    el("active-meta").textContent = `${data.active_game.store.toUpperCase()} · ${data.active_game.exe_name}`;
+    el("active-timer").textContent = formaterChrono(data.active_game.elapsed_seconds);
+  } else {
+    banner.classList.remove("is-playing");
+    el("active-title").textContent = "Aucun jeu en cours détecté";
+    el("active-meta").textContent = "Surveillance locale des launchers Steam, Epic, GOG et Playnite";
+    el("active-timer").textContent = "00:00";
+  }
+
+  el("info-catalog").textContent = data.tests_count ? `${data.tests_count} tests en cache` : "indisponible";
+  if (data.last_sync) {
+    if (data.last_sync.ok) {
+      el("info-sync").textContent = `${data.last_sync.updated} maj · ${data.last_sync.unchanged} inchangés · ${data.last_sync.unmatched_count} hors backlog`;
+    } else {
+      el("info-sync").textContent = `erreur : ${data.last_sync.error || "?"}`;
+    }
+  }
+  if (data.last_obs) {
+    el("info-obs").textContent = data.last_obs.message || (data.last_obs.ok ? "OK" : "erreur");
+  }
+
+  if (!configChargee && data.config) {
+    el("cfg-site-url").value = data.config.site_url || "https://rogueh24.fr";
+    el("cfg-username").value = data.config.username || "";
+    el("cfg-auto-sync").checked = Boolean(data.config.auto_sync);
+    el("cfg-obs-bridge").checked = Boolean(data.config.obs_bridge);
+    el("cfg-obs-url").value = data.config.obs_dock_url || "http://127.0.0.1:8771";
+    configChargee = true;
+  }
+  if (data.config) {
+    el("pwd-status").textContent = data.config.has_password ? "enregistré" : "non défini";
+  }
+
+  renderJeux();
+}
+
+async function chargerEtat() {
+  try {
+    const resp = await fetch("/api/etat");
+    const data = await resp.json();
+    renderEtat(data);
+  } catch (e) {
+    afficherToast("Impossible de joindre le serveur local.", "err");
+  }
+}
+
+el("search").addEventListener("input", renderJeux);
+el("filter-store").addEventListener("change", renderJeux);
+el("filter-tested").addEventListener("change", renderJeux);
+
+el("btn-theme").addEventListener("click", () => {
+  const cur = document.documentElement.getAttribute("data-theme");
+  const next = cur === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+});
+
+el("btn-scan").addEventListener("click", async () => {
+  const btn = el("btn-scan");
+  btn.disabled = true;
+  try {
+    const data = await apiPost("/api/scanner", { refresh_tests: true });
+    renderEtat(data);
+    afficherToast(`Scan terminé : ${data.total} jeu(x) détecté(s).`, "ok");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+el("btn-sync-all").addEventListener("click", async () => {
+  const btn = el("btn-sync-all");
+  btn.disabled = true;
+  try {
+    const res = await apiPost("/api/sync", {});
+    if (res.ok) {
+      afficherToast(`Synchro OK : ${res.updated} mis à jour, ${res.unchanged} inchangés, ${res.unmatched_count} hors backlog.`, "ok");
+    } else {
+      afficherToast(res.error || "Échec de la synchro.", "err");
+    }
+    chargerEtat();
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+el("form-config").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const payload = {
+    site_url: el("cfg-site-url").value.trim(),
+    username: el("cfg-username").value.trim(),
+    app_password: el("cfg-password").value,
+    auto_sync: el("cfg-auto-sync").checked,
+    obs_bridge: el("cfg-obs-bridge").checked,
+    obs_dock_url: el("cfg-obs-url").value.trim(),
+  };
+  const res = await apiPost("/api/config", payload);
+  if (res.ok) {
+    el("cfg-password").value = "";
+    el("pwd-status").textContent = res.config.has_password ? "enregistré" : "non défini";
+    afficherToast("Réglages enregistrés en local.", "ok");
+  } else {
+    afficherToast(res.error || "Erreur d'enregistrement.", "err");
+  }
+});
+
+el("btn-ping").addEventListener("click", async () => {
+  const res = await apiPost("/api/ping", {});
+  if (res.ok) {
+    afficherToast(`Connecté à ${res.site_name} en tant que ${res.display_name} (${res.backlog_count} jeux au backlog).`, "ok");
+  } else {
+    afficherToast(res.error || "Connexion impossible.", "err");
+  }
+});
+
+el("btn-obs-test").addEventListener("click", async () => {
+  const res = await apiPost("/api/obs/tester", {});
+  afficherToast(res.message || (res.ok ? "OBS OK" : "OBS indisponible"), res.ok ? "ok" : "err");
+  chargerEtat();
+});
+
+const params = new URLSearchParams(window.location.search);
+if (params.get("theme") === "dark" || params.get("theme") === "light") {
+  document.documentElement.setAttribute("data-theme", params.get("theme"));
+}
+
+chargerEtat();
+setInterval(chargerEtat, 5000);

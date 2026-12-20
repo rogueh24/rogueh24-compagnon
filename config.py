@@ -1,0 +1,116 @@
+"""Configuration locale et persistance des sessions (hors dépôt git)."""
+import json
+import os
+from pathlib import Path
+
+DEFAUT_CONFIG = {
+    "site_url": "https://rogueh24.fr",
+    "username": "",
+    "app_password": "",
+    "auto_sync": False,
+    "obs_bridge": False,
+    "obs_dock_url": "http://127.0.0.1:8771",
+    "scan_interval_sec": 5,
+}
+
+
+def dossier_donnees() -> Path:
+    """Retourne le dossier utilisateur dédié (%APPDATA%\\Rogueh24Compagnon sous Windows)."""
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+        return Path(base) / "Rogueh24Compagnon"
+    return Path.home() / ".config" / "rogueh24-compagnon"
+
+
+def chemin_config() -> Path:
+    return dossier_donnees() / "config.json"
+
+
+def chemin_sessions() -> Path:
+    return dossier_donnees() / "sessions.json"
+
+
+def chemin_cache_tests() -> Path:
+    return dossier_donnees() / "recherche-cache.json"
+
+
+def charger_config(chemin: Path | None = None) -> dict:
+    """Charge la config locale fusionnée avec les valeurs par défaut."""
+    p = chemin or chemin_config()
+    cfg = dict(DEFAUT_CONFIG)
+    if p.is_file():
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                for cle in DEFAUT_CONFIG:
+                    if cle in data:
+                        cfg[cle] = data[cle]
+        except (OSError, ValueError):
+            pass
+    cfg["site_url"] = str(cfg.get("site_url") or DEFAUT_CONFIG["site_url"]).rstrip("/")
+    cfg["obs_dock_url"] = str(cfg.get("obs_dock_url") or DEFAUT_CONFIG["obs_dock_url"]).rstrip("/")
+    try:
+        interval = int(cfg.get("scan_interval_sec", 5))
+    except (TypeError, ValueError):
+        interval = 5
+    cfg["scan_interval_sec"] = max(2, min(60, interval))
+    cfg["auto_sync"] = bool(cfg.get("auto_sync", False))
+    cfg["obs_bridge"] = bool(cfg.get("obs_bridge", False))
+    cfg["username"] = str(cfg.get("username") or "").strip()
+    cfg["app_password"] = str(cfg.get("app_password") or "")
+    return cfg
+
+
+def sauvegarder_config(cfg: dict, chemin: Path | None = None) -> dict:
+    """Écrit la configuration de façon atomique."""
+    p = chemin or chemin_config()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    propre = {k: cfg.get(k, DEFAUT_CONFIG[k]) for k in DEFAUT_CONFIG}
+    propre["site_url"] = str(propre["site_url"] or DEFAUT_CONFIG["site_url"]).rstrip("/")
+    propre["obs_dock_url"] = str(propre["obs_dock_url"] or DEFAUT_CONFIG["obs_dock_url"]).rstrip("/")
+    propre["username"] = str(propre["username"] or "").strip()
+    propre["app_password"] = str(propre["app_password"] or "")
+    propre["auto_sync"] = bool(propre["auto_sync"])
+    propre["obs_bridge"] = bool(propre["obs_bridge"])
+    try:
+        propre["scan_interval_sec"] = max(2, min(60, int(propre["scan_interval_sec"])))
+    except (TypeError, ValueError):
+        propre["scan_interval_sec"] = 5
+
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(propre, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, p)
+    return propre
+
+
+def config_publique(cfg: dict) -> dict:
+    """Version sûre pour le navigateur : ne retourne jamais app_password."""
+    return {
+        "site_url": cfg.get("site_url", DEFAUT_CONFIG["site_url"]),
+        "username": cfg.get("username", ""),
+        "has_password": bool(cfg.get("app_password")),
+        "auto_sync": bool(cfg.get("auto_sync", False)),
+        "obs_bridge": bool(cfg.get("obs_bridge", False)),
+        "obs_dock_url": cfg.get("obs_dock_url", DEFAUT_CONFIG["obs_dock_url"]),
+        "scan_interval_sec": int(cfg.get("scan_interval_sec", 5)),
+    }
+
+
+def charger_sessions(chemin: Path | None = None) -> dict:
+    """Charge le temps suivi localement par clé de jeu ({store}:{store_id})."""
+    p = chemin or chemin_sessions()
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def sauvegarder_sessions(sessions: dict, chemin: Path | None = None) -> None:
+    p = chemin or chemin_sessions()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(sessions, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, p)

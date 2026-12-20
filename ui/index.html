@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compagnon PC Rogueh24</title>
+  <link rel="stylesheet" href="/ui/app.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge-logo">R24</span>
+        <div>
+          <h1>Compagnon PC <span class="ver">v0.1.0</span></h1>
+          <p class="subtitle">Bibliothèque locale ↔ Backlog rogueh24.fr ↔ Dock OBS</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-theme" class="btn btn-sec" type="button" title="Basculer clair / sombre">Thème</button>
+        <button id="btn-scan" class="btn btn-sec" type="button">Rescanner</button>
+        <button id="btn-sync-all" class="btn btn-pri" type="button">Synchroniser le backlog</button>
+      </div>
+    </header>
+
+    <section class="banner-active" id="active-banner" aria-live="polite">
+      <div class="active-dot" id="active-dot"></div>
+      <div class="active-text">
+        <strong id="active-title">Aucun jeu en cours détecté</strong>
+        <span id="active-meta">Surveillance locale des launchers Steam, Epic, GOG et Playnite</span>
+      </div>
+      <div class="active-timer" id="active-timer">00:00</div>
+    </section>
+
+    <section class="stats-grid" aria-label="Compteurs par boutique">
+      <div class="stat-card">
+        <span class="stat-label">Total détecté</span>
+        <strong class="stat-val" id="count-total">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Steam</span>
+        <strong class="stat-val" id="count-steam">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Epic</span>
+        <strong class="stat-val" id="count-epic">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">GOG</span>
+        <strong class="stat-val" id="count-gog">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Testés RH24</span>
+        <strong class="stat-val stat-accent" id="count-tests">0</strong>
+      </div>
+    </section>
+
+    <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
+
+    <main class="layout">
+      <section class="panel panel-games">
+        <div class="panel-head">
+          <h2>Jeux installés</h2>
+          <div class="filters">
+            <input id="search" type="search" placeholder="Filtrer par titre…" aria-label="Filtrer les jeux">
+            <select id="filter-store" aria-label="Filtrer par boutique">
+              <option value="all">Toutes boutiques</option>
+              <option value="steam">Steam</option>
+              <option value="epic">Epic</option>
+              <option value="gog">GOG</option>
+              <option value="playnite">Playnite</option>
+            </select>
+            <label class="check-inline">
+              <input id="filter-tested" type="checkbox">
+              <span>Testés seulement</span>
+            </label>
+          </div>
+        </div>
+        <div id="games-list" class="games-list"></div>
+      </section>
+
+      <aside class="panel panel-settings">
+        <h2>Réglages</h2>
+        <form id="form-config" autocomplete="off">
+          <label class="field">
+            <span>Adresse du site</span>
+            <input id="cfg-site-url" type="url" placeholder="https://rogueh24.fr" required>
+          </label>
+          <label class="field">
+            <span>Identifiant WordPress</span>
+            <input id="cfg-username" type="text" placeholder="Votre login WP">
+          </label>
+          <label class="field">
+            <span>Mot de passe d'application <em id="pwd-status" class="pill-small">non défini</em></span>
+            <input id="cfg-password" type="password" placeholder="Laisser vide pour conserver">
+          </label>
+          <label class="check-row">
+            <input id="cfg-auto-sync" type="checkbox">
+            <span>Synchro auto en fin de session</span>
+          </label>
+          <hr class="sep">
+          <label class="check-row">
+            <input id="cfg-obs-bridge" type="checkbox">
+            <span>Pont local Dock OBS (127.0.0.1:8771)</span>
+          </label>
+          <label class="field">
+            <span>URL du Dock OBS</span>
+            <input id="cfg-obs-url" type="url" placeholder="http://127.0.0.1:8771">
+          </label>
+          <div class="btn-group">
+            <button type="submit" class="btn btn-pri">Enregistrer</button>
+            <button type="button" id="btn-ping" class="btn btn-sec">Tester le site</button>
+            <button type="button" id="btn-obs-test" class="btn btn-sec">Tester OBS</button>
+          </div>
+        </form>
+        <div class="status-box" id="status-box">
+          <div><strong>Catalogue tests :</strong> <span id="info-catalog">—</span></div>
+          <div><strong>Dernière synchro :</strong> <span id="info-sync">jamais</span></div>
+          <div><strong>Pont OBS :</strong> <span id="info-obs">inactif</span></div>
+        </div>
+        <p class="note-sec">
+          Stockage local uniquement dans <code>%APPDATA%\Rogueh24Compagnon\config.json</code>.
+          Le mot de passe d'application n'est jamais renvoyé au navigateur.
+        </p>
+      </aside>
+    </main>
+  </div>
+  <script src="/ui/app.js"></script>
+</body>
+</html>

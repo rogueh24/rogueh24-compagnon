@@ -1,0 +1,302 @@
+"""Serveur local du Compagnon PC Rogueh24 (Python 3 seul, rien à installer).
+
+    python -X utf8 serveur.py                  (ou double-clic sur « Compagnon RH24.bat »)
+    python -X utf8 serveur.py --no-browser     (ne pas ouvrir le navigateur)
+    python -X utf8 serveur.py --port 8779      (port personnalisé pour les tests)
+"""
+import argparse
+import json
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from client_site import charger_index_tests, ping, sync_games, trouver_test_par_titre
+from config import charger_config, charger_sessions, config_publique, sauvegarder_config, sauvegarder_sessions
+from detecteur import SuiveurSession
+from pont_obs import mettre_a_jour_jeu_obs
+from scanner import scanner_tout
+
+RACINE = Path(__file__).resolve().parent
+UI_DIR = RACINE / "ui"
+PORT_DEFAUT = 8772
+
+TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+}
+
+
+class EtatCompagnon:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.cfg = charger_config()
+        self.sessions = charger_sessions()
+        self.suiveur = SuiveurSession()
+        self.jeux: list[dict] = []
+        self.compteurs: dict = {"steam": 0, "epic": 0, "gog": 0, "playnite": 0}
+        self.index_tests: dict = {}
+        self.last_scan: int = 0
+        self.last_sync: dict | None = None
+        self.last_obs: dict | None = None
+        self.obs_dernier_titre: str | None = None
+
+    def enrichir_jeux(self) -> list[dict]:
+        resultat = []
+        actif_cle = self.suiveur.active_key
+        for j in self.jeux:
+            copie = dict(j)
+            extra = int(self.sessions.get(j["key"], 0))
+            copie["local_tracked_minutes"] = extra
+            copie["playtime_total_minutes"] = int(j.get("playtime_minutes", 0)) + extra
+            copie["playing_now"] = (j["key"] == actif_cle)
+            test = trouver_test_par_titre(self.index_tests, j["title"]) if self.index_tests else None
+            copie["rh24_test"] = test
+            resultat.append(copie)
+        return resultat
+
+    def scanner(self, recharger_tests: bool = False) -> dict:
+        res = scanner_tout()
+        idx = charger_index_tests(self.cfg.get("site_url", "https://rogueh24.fr"), forcer=recharger_tests)
+        with self.lock:
+            self.jeux = res["games"]
+            self.compteurs = res["counts"]
+            if idx:
+                self.index_tests = idx
+            self.last_scan = int(time.time())
+        return self.etat_json()
+
+    def tick_detection(self) -> None:
+        with self.lock:
+            jeux = list(self.jeux)
+            cfg = dict(self.cfg)
+            actif, terminee = self.suiveur.mettre_a_jour(jeux)
+            if terminee and terminee["minutes"] > 0:
+                cle = terminee["key"]
+                self.sessions[cle] = int(self.sessions.get(cle, 0)) + int(terminee["minutes"])
+                sauvegarder_sessions(self.sessions)
+            titre_actif = actif["title"] if actif else None
+            doit_obs = cfg.get("obs_bridge") and titre_actif and titre_actif != self.obs_dernier_titre
+            if doit_obs:
+                self.obs_dernier_titre = titre_actif
+            elif not titre_actif:
+                self.obs_dernier_titre = None
+
+        if doit_obs and titre_actif:
+            rep = mettre_a_jour_jeu_obs(cfg.get("obs_dock_url", "http://127.0.0.1:8771"), titre_actif)
+            with self.lock:
+                self.last_obs = rep
+
+        if cfg.get("auto_sync") and terminee and terminee["minutes"] > 0:
+            jeu_t = next((x for x in jeux if x["key"] == terminee["key"]), None)
+            if jeu_t:
+                self.synchroniser(jeu_t["key"], "")
+
+    def etat_json(self) -> dict:
+        with self.lock:
+            jeux = self.enrichir_jeux()
+            tests_trouves = sum(1 for j in jeux if j.get("rh24_test"))
+            return {
+                "ok": True,
+                "active_game": self.suiveur.etat(),
+                "games": jeux,
+                "counts": dict(self.compteurs),
+                "total": len(jeux),
+                "tests_count": len(self.index_tests),
+                "matched_tests": tests_trouves,
+                "last_scan": self.last_scan,
+                "last_sync": self.last_sync,
+                "last_obs": self.last_obs,
+                "config": config_publique(self.cfg),
+            }
+
+    def maj_config(self, payload: dict) -> dict:
+        with self.lock:
+            nouvelle = dict(self.cfg)
+            for cle in ("site_url", "username", "obs_dock_url"):
+                if cle in payload and isinstance(payload[cle], str):
+                    nouvelle[cle] = payload[cle].strip()
+            for cle in ("auto_sync", "obs_bridge"):
+                if cle in payload:
+                    nouvelle[cle] = bool(payload[cle])
+            if "scan_interval_sec" in payload:
+                nouvelle["scan_interval_sec"] = payload["scan_interval_sec"]
+            if payload.get("clear_password"):
+                nouvelle["app_password"] = ""
+            elif isinstance(payload.get("app_password"), str) and payload["app_password"] != "":
+                nouvelle["app_password"] = payload["app_password"]
+            self.cfg = sauvegarder_config(nouvelle)
+            return config_publique(self.cfg)
+
+    def synchroniser(self, game_key: str = "", status: str = "") -> dict:
+        with self.lock:
+            cfg = dict(self.cfg)
+            jeux = self.enrichir_jeux()
+
+        if game_key:
+            cibles = [j for j in jeux if j["key"] == game_key]
+            if not cibles:
+                return {"ok": False, "error": "Jeu introuvable dans le scan local."}
+        else:
+            cibles = jeux
+
+        lot = []
+        for j in cibles:
+            entree = {
+                "store": j["store"],
+                "store_id": j["store_id"],
+                "steam_appid": j["steam_appid"],
+                "title": j["title"],
+                "playtime_minutes": j["playtime_total_minutes"],
+                "last_played": j["last_played"],
+                "playing_now": j["playing_now"],
+            }
+            if status in ("todo", "playing", "done"):
+                entree["status"] = status
+            lot.append(entree)
+
+        res = sync_games(cfg, lot)
+        res["at"] = int(time.time())
+        with self.lock:
+            self.last_sync = res
+        return res
+
+
+def creer_handler(etat: EtatCompagnon, port: int):
+    origines = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            pass
+
+        def _envoyer(self, code: int, corps: bytes = b"", type_: str = "application/json; charset=utf-8"):
+            self.send_response(code)
+            self.send_header("Content-Type", type_)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(corps)))
+            self.end_headers()
+            self.wfile.write(corps)
+
+        def _envoyer_json(self, code: int, obj: dict):
+            self._envoyer(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+        def do_GET(self):
+            chemin = self.path.split("?", 1)[0]
+            if chemin == "/api/etat":
+                return self._envoyer_json(200, etat.etat_json())
+            if chemin in ("/", "/index.html"):
+                f = UI_DIR / "index.html"
+            elif chemin.startswith("/ui/"):
+                f = (UI_DIR / chemin[4:]).resolve()
+                if UI_DIR not in f.parents:
+                    return self._envoyer(403, b"Refuse", "text/plain; charset=utf-8")
+            else:
+                return self._envoyer(404, b"Introuvable", "text/plain; charset=utf-8")
+            if not f.is_file():
+                return self._envoyer(404, b"Introuvable", "text/plain; charset=utf-8")
+            self._envoyer(200, f.read_bytes(), TYPES.get(f.suffix, "application/octet-stream"))
+
+        def do_POST(self):
+            origine = self.headers.get("Origin")
+            if origine not in origines:
+                return self._envoyer_json(403, {"ok": False, "error": "Origine refusée."})
+            ct = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+            if ct != "application/json":
+                return self._envoyer_json(400, {"ok": False, "error": "JSON requis."})
+            try:
+                taille = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return self._envoyer_json(400, {"ok": False, "error": "Taille invalide."})
+            if taille > 200_000:
+                return self._envoyer_json(413, {"ok": False, "error": "Requête trop volumineuse."})
+            try:
+                body = json.loads(self.rfile.read(taille) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError
+            except ValueError:
+                return self._envoyer_json(400, {"ok": False, "error": "JSON invalide."})
+
+            chemin = self.path.split("?", 1)[0]
+            if chemin == "/api/scanner":
+                forcer = bool(body.get("refresh_tests"))
+                return self._envoyer_json(200, etat.scanner(recharger_tests=forcer))
+            if chemin == "/api/config":
+                pub = etat.maj_config(body)
+                return self._envoyer_json(200, {"ok": True, "config": pub})
+            if chemin == "/api/ping":
+                with etat.lock:
+                    cfg = dict(etat.cfg)
+                return self._envoyer_json(200, ping(cfg))
+            if chemin == "/api/sync":
+                res = etat.synchroniser(str(body.get("game_key") or ""), str(body.get("status") or ""))
+                return self._envoyer_json(200, res)
+            if chemin == "/api/obs/tester":
+                with etat.lock:
+                    cfg = dict(etat.cfg)
+                    actif = etat.suiveur.etat()
+                titre = str(body.get("title") or (actif["title"] if actif else "Test Compagnon RH24"))
+                res = mettre_a_jour_jeu_obs(cfg.get("obs_dock_url", "http://127.0.0.1:8771"), titre)
+                with etat.lock:
+                    etat.last_obs = res
+                return self._envoyer_json(200, res)
+            return self._envoyer_json(404, {"ok": False, "error": "Route inconnue."})
+
+    return Handler
+
+
+class Serveur(ThreadingHTTPServer):
+    allow_reuse_address = False
+
+
+def boucle_detection(etat: EtatCompagnon, stop_event: threading.Event):
+    while not stop_event.is_set():
+        try:
+            etat.tick_detection()
+        except Exception:
+            pass
+        with etat.lock:
+            delai = int(etat.cfg.get("scan_interval_sec", 5))
+        stop_event.wait(max(2, min(60, delai)))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Compagnon PC Rogueh24")
+    parser.add_argument("--port", type=int, default=PORT_DEFAUT)
+    parser.add_argument("--no-browser", action="store_true")
+    args = parser.parse_args()
+
+    etat = EtatCompagnon()
+    etat.scanner(recharger_tests=False)
+
+    try:
+        serveur = Serveur(("127.0.0.1", args.port), creer_handler(etat, args.port))
+    except OSError:
+        print(f"Le port {args.port} est déjà utilisé : le Compagnon tourne sans doute déjà.")
+        sys.exit(1)
+
+    stop_event = threading.Event()
+    t = threading.Thread(target=boucle_detection, args=(etat, stop_event), daemon=True)
+    t.start()
+
+    url = f"http://127.0.0.1:{args.port}/"
+    print(f"Compagnon PC Rogueh24 prêt : {url}  (Ctrl+C pour arrêter)")
+    if not args.no_browser:
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+
+    try:
+        serveur.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop_event.set()
+        serveur.server_close()
+
+
+if __name__ == "__main__":
+    main()

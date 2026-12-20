@@ -1,0 +1,193 @@
+"""Tests unitaires du Compagnon PC Rogueh24."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RACINE))
+
+import client_site  # noqa: E402
+import config  # noqa: E402
+import detecteur  # noqa: E402
+import pont_obs  # noqa: E402
+import scanner  # noqa: E402
+
+
+class TestScannerSteam(unittest.TestCase):
+    def test_parse_vdf_et_multi_bibliotheques(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            racine = Path(tmp)
+            steam_a = racine / "SteamA"
+            steam_b = racine / "SteamB"
+            (steam_a / "steamapps").mkdir(parents=True)
+            (steam_b / "steamapps").mkdir(parents=True)
+
+            vdf = f'''"libraryfolders"
+{{
+    "0"
+    {{
+        "path"        "{str(steam_a).replace(chr(92), chr(92)*2)}"
+    }}
+    "1"
+    {{
+        "path"        "{str(steam_b).replace(chr(92), chr(92)*2)}"
+    }}
+}}
+'''
+            (steam_a / "steamapps" / "libraryfolders.vdf").write_text(vdf, encoding="utf-8")
+
+            # Jeu normal dans bibliothèque B
+            acf_jeu = '''"AppState"
+{
+    "appid"      "1245620"
+    "name"       "ELDEN RING"
+    "installdir" "ELDEN RING"
+    "SizeOnDisk" "65000000000"
+    "LastUpdated" "1700000000"
+}
+'''
+            (steam_b / "steamapps" / "appmanifest_1245620.acf").write_text(acf_jeu, encoding="utf-8")
+
+            # Outil Steamworks à exclure
+            acf_outil = '''"AppState"
+{
+    "appid"      "228980"
+    "name"       "Steamworks Common Redistributables"
+    "installdir" "Steamworks Shared"
+}
+'''
+            (steam_a / "steamapps" / "appmanifest_228980.acf").write_text(acf_outil, encoding="utf-8")
+
+            # Temps de jeu local dans localconfig.vdf
+            lc_dir = steam_a / "userdata" / "12345" / "config"
+            lc_dir.mkdir(parents=True)
+            (lc_dir / "localconfig.vdf").write_text('''"UserLocalConfigStore"
+{
+    "Software"
+    {
+        "Valve"
+        {
+            "Steam"
+            {
+                "apps"
+                {
+                    "1245620"
+                    {
+                        "Playtime"   "245"
+                        "LastPlayed" "1700001234"
+                    }
+                }
+            }
+        }
+    }
+}
+''', encoding="utf-8")
+
+            jeux = scanner.scanner_steam(steam_a)
+            self.assertEqual(len(jeux), 1)
+            self.assertEqual(jeux[0]["store"], "steam")
+            self.assertEqual(jeux[0]["steam_appid"], 1245620)
+            self.assertEqual(jeux[0]["title"], "ELDEN RING")
+            self.assertEqual(jeux[0]["playtime_minutes"], 245)
+            self.assertEqual(jeux[0]["last_played"], 1700001234)
+
+
+class TestScannerEpic(unittest.TestCase):
+    def test_parse_epic_item_filtre_dlc_et_incomplets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dossier = Path(tmp)
+            jeu = {
+                "AppName": "HadesApp",
+                "MainGameAppName": "HadesApp",
+                "DisplayName": "Hades",
+                "InstallLocation": r"C:\Games\Hades",
+                "InstallSize": 12000000,
+                "bIsIncompleteInstall": False,
+            }
+            dlc = {
+                "AppName": "HadesDLC",
+                "MainGameAppName": "HadesApp",
+                "DisplayName": "Hades OST",
+                "InstallLocation": r"C:\Games\Hades\OST",
+                "bIsIncompleteInstall": False,
+            }
+            incomplet = {
+                "AppName": "BrokenApp",
+                "MainGameAppName": "BrokenApp",
+                "DisplayName": "Broken",
+                "InstallLocation": r"C:\Games\Broken",
+                "bIsIncompleteInstall": True,
+            }
+            (dossier / "1.item").write_text(json.dumps(jeu), encoding="utf-8")
+            (dossier / "2.item").write_text(json.dumps(dlc), encoding="utf-8")
+            (dossier / "3.item").write_text(json.dumps(incomplet), encoding="utf-8")
+
+            jeux = scanner.scanner_epic(dossier)
+            self.assertEqual(len(jeux), 1)
+            self.assertEqual(jeux[0]["title"], "Hades")
+            self.assertEqual(jeux[0]["store"], "epic")
+
+
+class TestClientSite(unittest.TestCase):
+    def test_normalisation_et_matching_recherche(self):
+        payload = {
+            "base": "https://rogueh24.fr",
+            "l": [
+                ["DOOM Eternal", "/test-doom-eternal/", 9, "", "PC", 2020, 1, "2020-03-20"],
+                ["The Talos Principle", "/test-talos/", 8, "", "PC", 2014, 1, "2014-12-11"],
+                ["Actu quelconque", "/actu/", None, "", "PC", 2026, 0, "2026-01-01"],
+            ],
+        }
+        idx = client_site.indexer_tests_recherche(payload)
+        self.assertEqual(len(idx), 2)
+        self.assertIsNotNone(client_site.trouver_test_par_titre(idx, "DOOM Eternal™"))
+        self.assertIsNotNone(client_site.trouver_test_par_titre(idx, "The Talos Principle: Deluxe Edition"))
+        self.assertIsNone(client_site.trouver_test_par_titre(idx, "Actu quelconque"))
+        self.assertIsNone(client_site.trouver_test_par_titre(idx, "Jeu Inexistant"))
+
+    def test_garde_https(self):
+        self.assertTrue(client_site.verifier_url_securisee("https://rogueh24.fr")[0])
+        self.assertTrue(client_site.verifier_url_securisee("http://localhost:8890")[0])
+        self.assertTrue(client_site.verifier_url_securisee("http://127.0.0.1:8890")[0])
+        self.assertFalse(client_site.verifier_url_securisee("http://rogueh24.fr")[0])
+
+    def test_config_publique_masque_mot_de_passe(self):
+        pub = config.config_publique({"site_url": "https://rogueh24.fr", "username": "u", "app_password": "secret"})
+        self.assertNotIn("app_password", pub)
+        self.assertTrue(pub["has_password"])
+
+
+class TestDetecteur(unittest.TestCase):
+    def test_exclusion_crash_handler_et_prefixe_long(self):
+        jeux = [
+            {"key": "steam:1", "store": "steam", "store_id": "1", "title": "Jeu Base", "install_dir": r"D:\Games\Base"},
+            {"key": "steam:2", "store": "steam", "store_id": "2", "title": "Jeu Sub", "install_dir": r"D:\Games\Base\Sub"},
+        ]
+        procs = [
+            r"D:\Games\Base\CrashHandler.exe",
+            r"D:\Games\Base\Sub\Game.exe",
+            r"C:\Windows\System32\notepad.exe",
+        ]
+        trouve = detecteur.identifier_jeu_actif(procs, jeux)
+        self.assertIsNotNone(trouve)
+        self.assertEqual(trouve["game"]["key"], "steam:2")
+        self.assertEqual(trouve["exe_name"], "Game.exe")
+
+
+class TestPontObs(unittest.TestCase):
+    def test_extraction_non_destructive(self):
+        js = '// commentaire\nwindow.RH24_DOCK = {"jeu": "Ancien", "sousTitre": "Live", "minutes": 5};\n'
+        data = pont_obs.extraire_reglages_js(js)
+        self.assertEqual(data["sousTitre"], "Live")
+        self.assertEqual(data["minutes"], 5)
+        self.assertEqual(pont_obs.extraire_reglages_js("window.RH24_DOCK = null;"), {})
+
+    def test_refus_url_distante(self):
+        res = pont_obs.mettre_a_jour_jeu_obs("http://example.com:8771", "Hades")
+        self.assertFalse(res["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()
