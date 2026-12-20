@@ -200,9 +200,25 @@ function renderEtat(data) {
   }
   if (data.config) {
     el("pwd-status").textContent = data.config.has_password ? "enregistré" : "non défini";
+    renderAuthState(data.config);
   }
 
   renderJeux();
+}
+
+function renderAuthState(cfg) {
+  const boxOff = el("auth-state-off");
+  const boxOn = el("auth-state-on");
+  const badge = el("auth-user-badge");
+  if (!boxOff || !boxOn || !badge) return;
+  if (cfg && cfg.has_token) {
+    boxOff.hidden = true;
+    boxOn.hidden = false;
+    badge.textContent = `Connecté : ${cfg.auth_user || "Membre"}`;
+  } else {
+    boxOff.hidden = false;
+    boxOn.hidden = true;
+  }
 }
 
 async function chargerEtat() {
@@ -288,6 +304,76 @@ el("btn-obs-test").addEventListener("click", async () => {
   afficherToast(res.message || (res.ok ? "OBS OK" : "OBS indisponible"), res.ok ? "ok" : "err");
   chargerEtat();
 });
+
+const authBtn = el("btn-auth-browser");
+if (authBtn) {
+  authBtn.addEventListener("click", async () => {
+    authBtn.disabled = true;
+    try {
+      const siteUrl = el("cfg-site-url").value.trim();
+      if (siteUrl) {
+        await apiPost("/api/config", { site_url: siteUrl });
+      }
+      const res = await apiPost("/api/auth/start", { open_browser: true });
+      if (res.ok) {
+        afficherToast("Navigateur ouvert : validez Google One Tap puis cliquez « Autoriser ».", "ok");
+        setTimeout(chargerEtat, 2000);
+        setTimeout(chargerEtat, 5000);
+      } else {
+        afficherToast(res.error || "Impossible d'ouvrir la connexion.", "err");
+      }
+    } finally {
+      authBtn.disabled = false;
+    }
+  });
+}
+
+const logoutBtn = el("btn-auth-logout");
+if (logoutBtn) {
+  logoutBtn.addEventListener("click", async () => {
+    logoutBtn.disabled = true;
+    try {
+      const res = await apiPost("/api/auth/logout", {});
+      if (res.ok && res.config) {
+        renderAuthState(res.config);
+        afficherToast("Compte déconnecté et jeton révoqué.", "ok");
+      } else {
+        afficherToast(res.error || "Erreur lors de la déconnexion.", "err");
+      }
+      chargerEtat();
+    } finally {
+      logoutBtn.disabled = false;
+    }
+  });
+}
+
+const aideDlg = el("aide-dialog");
+function ouvrirAide() {
+  if (!aideDlg) return;
+  if (typeof aideDlg.showModal === "function") {
+    aideDlg.showModal();
+  } else {
+    aideDlg.setAttribute("open", "open");
+  }
+}
+function fermerAide() {
+  if (!aideDlg) return;
+  if (typeof aideDlg.close === "function") {
+    aideDlg.close();
+  } else {
+    aideDlg.removeAttribute("open");
+  }
+}
+if (el("btn-aide")) el("btn-aide").addEventListener("click", ouvrirAide);
+if (el("btn-aide-close")) el("btn-aide-close").addEventListener("click", fermerAide);
+if (el("btn-aide-ok")) el("btn-aide-ok").addEventListener("click", fermerAide);
+if (aideDlg) {
+  aideDlg.addEventListener("click", (ev) => {
+    if (ev.target === aideDlg) fermerAide();
+  });
+}
+
+window.addEventListener("focus", chargerEtat);
 
 const params = new URLSearchParams(window.location.search);
 if (params.get("theme") === "dark" || params.get("theme") === "light") {

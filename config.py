@@ -4,13 +4,15 @@ import os
 import time
 from pathlib import Path
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
 MAX_HISTORIQUE = 200
 
 DEFAUT_CONFIG = {
     "site_url": "https://rogueh24.fr",
     "username": "",
     "app_password": "",
+    "auth_token": "",
+    "auth_user": "",
     "auto_sync": False,
     "obs_bridge": False,
     "obs_dock_url": "http://127.0.0.1:8771",
@@ -66,6 +68,8 @@ def charger_config(chemin: Path | None = None) -> dict:
     cfg["obs_bridge"] = bool(cfg.get("obs_bridge", False))
     cfg["username"] = str(cfg.get("username") or "").strip()
     cfg["app_password"] = str(cfg.get("app_password") or "")
+    cfg["auth_token"] = str(cfg.get("auth_token") or "").strip()
+    cfg["auth_user"] = str(cfg.get("auth_user") or "").strip()
     return cfg
 
 
@@ -78,6 +82,8 @@ def sauvegarder_config(cfg: dict, chemin: Path | None = None) -> dict:
     propre["obs_dock_url"] = str(propre["obs_dock_url"] or DEFAUT_CONFIG["obs_dock_url"]).rstrip("/")
     propre["username"] = str(propre["username"] or "").strip()
     propre["app_password"] = str(propre["app_password"] or "")
+    propre["auth_token"] = str(propre["auth_token"] or "").strip()
+    propre["auth_user"] = str(propre["auth_user"] or "").strip()
     propre["auto_sync"] = bool(propre["auto_sync"])
     propre["obs_bridge"] = bool(propre["obs_bridge"])
     try:
@@ -92,11 +98,13 @@ def sauvegarder_config(cfg: dict, chemin: Path | None = None) -> dict:
 
 
 def config_publique(cfg: dict) -> dict:
-    """Version sûre pour le navigateur : ne retourne jamais app_password."""
+    """Version sûre pour le navigateur : ne retourne jamais app_password ni auth_token."""
     return {
         "site_url": cfg.get("site_url", DEFAUT_CONFIG["site_url"]),
         "username": cfg.get("username", ""),
         "has_password": bool(cfg.get("app_password")),
+        "has_token": bool(cfg.get("auth_token")),
+        "auth_user": str(cfg.get("auth_user") or ""),
         "auto_sync": bool(cfg.get("auto_sync", False)),
         "obs_bridge": bool(cfg.get("obs_bridge", False)),
         "obs_dock_url": cfg.get("obs_dock_url", DEFAUT_CONFIG["obs_dock_url"]),

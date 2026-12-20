@@ -12,11 +12,12 @@
       <div class="brand">
         <span class="badge-logo">R24</span>
         <div>
-          <h1>Compagnon PC <span class="ver" id="app-ver">v0.3.0</span></h1>
+          <h1>Compagnon PC <span class="ver" id="app-ver">v0.4.0</span></h1>
           <p class="subtitle">Steam, Epic, GOG, Playnite, Xbox, Ubisoft &amp; EA ↔ Backlog rogueh24.fr</p>
         </div>
       </div>
       <div class="topbar-actions">
+        <button id="btn-aide" class="btn btn-sec" type="button" title="Guide rapide">? Aide</button>
         <button id="btn-theme" class="btn btn-sec" type="button" title="Basculer clair / sombre">Thème</button>
         <button id="btn-scan" class="btn btn-sec" type="button">Rescanner</button>
         <button id="btn-sync-all" class="btn btn-pri" type="button">Synchroniser le backlog</button>
@@ -93,19 +94,34 @@
 
       <aside class="panel panel-settings">
         <h2>Réglages</h2>
+        <div class="quick-auth" id="quick-auth">
+          <div id="auth-state-off" class="quick-auth-box">
+            <button type="button" id="btn-auth-browser" class="btn btn-pri btn-block">Connexion navigateur (Google / Site)</button>
+            <p class="quick-auth-hint">Google One Tap ou compte du site, sans mot de passe.</p>
+          </div>
+          <div id="auth-state-on" class="quick-auth-box is-connected" hidden>
+            <span class="auth-badge" id="auth-user-badge">Connecté</span>
+            <button type="button" id="btn-auth-logout" class="btn btn-sec btn-sm">Déconnecter</button>
+          </div>
+        </div>
         <form id="form-config" autocomplete="off">
           <label class="field">
             <span>Adresse du site</span>
             <input id="cfg-site-url" type="url" placeholder="https://rogueh24.fr" required>
           </label>
-          <label class="field">
-            <span>Identifiant WordPress</span>
-            <input id="cfg-username" type="text" placeholder="Votre login WP">
-          </label>
-          <label class="field">
-            <span>Mot de passe d'application <em id="pwd-status" class="pill-small">non défini</em></span>
-            <input id="cfg-password" type="password" placeholder="Laisser vide pour conserver">
-          </label>
+          <details class="advanced-auth">
+            <summary>Connexion avancée (mot de passe d'application)</summary>
+            <div class="advanced-auth-body">
+              <label class="field">
+                <span>Identifiant WordPress</span>
+                <input id="cfg-username" type="text" placeholder="Votre login WP">
+              </label>
+              <label class="field">
+                <span>Mot de passe d'application <em id="pwd-status" class="pill-small">non défini</em></span>
+                <input id="cfg-password" type="password" placeholder="Laisser vide pour conserver">
+              </label>
+            </div>
+          </details>
           <label class="check-row">
             <input id="cfg-auto-sync" type="checkbox">
             <span>Synchro auto en fin de session</span>
@@ -146,11 +162,59 @@
         </div>
         <p class="note-sec">
           Stockage local uniquement dans <code>%APPDATA%\Rogueh24Compagnon\config.json</code>.
-          Le mot de passe d'application n'est jamais renvoyé au navigateur.
+          Jeton révocable et mot de passe d'application jamais renvoyés au navigateur.
         </p>
       </aside>
     </main>
   </div>
+
+  <dialog id="aide-dialog" class="aide-dialog" aria-labelledby="aide-dialog-title">
+    <div class="aide-head">
+      <h2 id="aide-dialog-title">Aide</h2>
+      <button type="button" id="btn-aide-close" class="aide-close" aria-label="Fermer">&times;</button>
+    </div>
+    <div class="aide-grid">
+      <div class="aide-card">
+        <span class="aide-tag">1</span>
+        <div>
+          <h3>Connexion 1 clic</h3>
+          <p>Cliquez « Connexion navigateur (Google / Site) ». Validez avec Google One Tap ou votre compte, puis « Autoriser Compagnon PC ».</p>
+        </div>
+      </div>
+      <div class="aide-card">
+        <span class="aide-tag">2</span>
+        <div>
+          <h3>Détection auto (7 boutiques)</h3>
+          <p>Steam, Epic, GOG, Playnite, Xbox Game Pass, Ubisoft Connect et EA App sont scannés en local sans rien installer.</p>
+        </div>
+      </div>
+      <div class="aide-card">
+        <span class="aide-tag">3</span>
+        <div>
+          <h3>Synchro backlog</h3>
+          <p>Les jeux déjà dans votre backlog en ligne reçoivent le statut « En cours / Terminé » et votre temps de jeu cumulé.</p>
+        </div>
+      </div>
+      <div class="aide-card">
+        <span class="aide-tag">4</span>
+        <div>
+          <h3>Pont OBS</h3>
+          <p>Activez l’option pour envoyer automatiquement le titre du jeu lancé au Dock OBS local (<code>127.0.0.1:8771</code>).</p>
+        </div>
+      </div>
+      <div class="aide-card">
+        <span class="aide-tag">5</span>
+        <div>
+          <h3>Confidentialité</h3>
+          <p>Aucun mot de passe stocké en ligne. Le jeton local est révocable en un clic via « Déconnecter » et reste dans <code>%APPDATA%</code>.</p>
+        </div>
+      </div>
+    </div>
+    <div class="aide-foot">
+      <button type="button" id="btn-aide-ok" class="btn btn-pri">Compris</button>
+    </div>
+  </dialog>
+
   <script src="/ui/app.js"></script>
 </body>
 </html>

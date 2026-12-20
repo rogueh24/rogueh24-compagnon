@@ -263,5 +263,90 @@ class TestNouvellesFonctionsV03(unittest.TestCase):
         self.assertEqual(res["recent"][0]["title"], "Hades")
 
 
+class TestAuthNavigateurV04(unittest.TestCase):
+    def test_headers_bearer_et_x_token(self):
+        tok = "rh24c_7_" + "a" * 48
+        h = client_site._headers_auth({"auth_token": tok, "username": "u", "app_password": "p"})
+        self.assertEqual(h["Authorization"], f"Bearer {tok}")
+        self.assertEqual(h["X-RH24-Compagnon-Token"], tok)
+
+    def test_config_publique_masque_auth_token(self):
+        pub = config.config_publique({"auth_token": "rh24c_1_" + "b" * 48, "auth_user": "Rogueh", "app_password": "secret"})
+        self.assertTrue(pub["has_token"])
+        self.assertEqual(pub["auth_user"], "Rogueh")
+        self.assertNotIn("auth_token", pub)
+        self.assertNotIn("app_password", pub)
+
+    def test_flux_auth_start_callback_logout(self):
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "config.json"
+            orig_save = serveur.sauvegarder_config
+            orig_revoke = serveur.revoquer_token
+            with patch.object(serveur, "sauvegarder_config", side_effect=lambda c: orig_save(c, chemin=cfg_file)), \
+                 patch.object(serveur, "revoquer_token", return_value={"ok": True}):
+                etat = serveur.EtatCompagnon()
+                etat.cfg = dict(config.DEFAUT_CONFIG)
+                srv = serveur.Serveur(("127.0.0.1", 0), serveur.creer_handler(etat, 0))
+                port = srv.server_address[1]
+                etat.port = port
+                srv.RequestHandlerClass = serveur.creer_handler(etat, port)
+                import threading
+                th = threading.Thread(target=srv.serve_forever, daemon=True)
+                th.start()
+                try:
+                    origin = f"http://127.0.0.1:{port}"
+                    req_start = urllib.request.Request(
+                        f"{origin}/api/auth/start",
+                        data=json.dumps({"open_browser": False}).encode("utf-8"),
+                        headers={"Origin": origin, "Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_start, timeout=5) as r:
+                        data = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(data["ok"])
+                    qs = urllib.parse.parse_qs(urllib.parse.urlsplit(data["url"]).query)
+                    state = qs["state"][0]
+                    self.assertEqual(qs["port"][0], str(port))
+
+                    # Mauvais state -> 400
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(f"{origin}/auth/callback?token=rh24c_1_{'c'*48}&state=mauvais&user=Bob", timeout=5)
+                    self.assertEqual(ctx.exception.code, 400)
+
+                    # Bon state -> 200 et jeton stocké mais masqué
+                    tok = "rh24c_1_" + "d" * 48
+                    cb_url = f"{origin}/auth/callback?token={tok}&state={urllib.parse.quote(state)}&user=RoguehTest"
+                    with urllib.request.urlopen(cb_url, timeout=5) as r:
+                        self.assertEqual(r.status, 200)
+                        body = r.read().decode("utf-8")
+                        self.assertIn("RoguehTest", body)
+
+                    with urllib.request.urlopen(f"{origin}/api/etat", timeout=5) as r:
+                        et = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(et["config"]["has_token"])
+                    self.assertEqual(et["config"]["auth_user"], "RoguehTest")
+                    self.assertNotIn("auth_token", et["config"])
+
+                    # Déconnexion -> jeton effacé
+                    req_out = urllib.request.Request(
+                        f"{origin}/api/auth/logout",
+                        data=b"{}",
+                        headers={"Origin": origin, "Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_out, timeout=5) as r:
+                        out = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(out["ok"])
+                    self.assertFalse(out["config"]["has_token"])
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

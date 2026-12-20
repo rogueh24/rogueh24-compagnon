@@ -5,16 +5,20 @@
     python -X utf8 serveur.py --port 8779      (port personnalisé pour les tests)
 """
 import argparse
+import hmac
+import html
 import json
+import secrets
 import sys
 import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import autostart
-from client_site import charger_index_tests, ping, sync_games, trouver_test_par_titre, verifier_mise_a_jour
+from client_site import charger_index_tests, ping, revoquer_token, sync_games, trouver_test_par_titre, verifier_mise_a_jour
 from config import (
     APP_VERSION,
     ajouter_historique,
@@ -70,6 +74,60 @@ class EtatCompagnon:
         self.obs_dernier_titre: str | None = None
         self.update_cache: dict | None = None
         self.update_checked_at: float = 0.0
+        self.auth_state: str = ""
+        self.auth_state_exp: float = 0.0
+        self.port: int = PORT_DEFAUT
+
+    def demarrer_auth_navigateur(self, open_browser: bool = True) -> dict:
+        with self.lock:
+            site_url = str(self.cfg.get("site_url") or "https://rogueh24.fr").rstrip("/")
+            state = secrets.token_urlsafe(24)
+            self.auth_state = state
+            self.auth_state_exp = time.time() + 600.0
+            port = int(self.port or PORT_DEFAUT)
+        qs = urlencode({"rh24_compagnon_auth": "1", "port": str(port), "state": state})
+        url = f"{site_url}/?{qs}"
+        if open_browser:
+            try:
+                webbrowser.open(url)
+            except Exception:
+                pass
+        return {"ok": True, "url": url}
+
+    def finaliser_auth_callback(self, token: str, state: str, user: str) -> tuple[bool, str]:
+        token = str(token or "").strip()
+        state = str(state or "").strip()
+        user = str(user or "").strip()[:120]
+        with self.lock:
+            attendu = self.auth_state
+            exp = self.auth_state_exp
+            if not attendu or time.time() > exp or not hmac.compare_digest(state, attendu):
+                return False, "Demande expirée ou invalide."
+            if not token.startswith("rh24c_"):
+                return False, "Jeton invalide."
+            nouvelle = dict(self.cfg)
+            nouvelle["auth_token"] = token
+            nouvelle["auth_user"] = user or "Membre"
+            self.cfg = sauvegarder_config(nouvelle)
+            self.auth_state = ""
+            self.auth_state_exp = 0.0
+            return True, nouvelle["auth_user"]
+
+    def deconnecter_token(self) -> dict:
+        with self.lock:
+            cfg_courante = dict(self.cfg)
+        try:
+            revoquer_token(cfg_courante)
+        except Exception:
+            pass
+        with self.lock:
+            nouvelle = dict(self.cfg)
+            nouvelle["auth_token"] = ""
+            nouvelle["auth_user"] = ""
+            self.cfg = sauvegarder_config(nouvelle)
+            pub = config_publique(self.cfg)
+            pub["autostart"] = autostart.est_actif()
+        return {"ok": True, "config": pub}
 
     def enrichir_jeux(self) -> list[dict]:
         resultat = []
@@ -238,7 +296,37 @@ def creer_handler(etat: EtatCompagnon, port: int):
             self._envoyer(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
 
         def do_GET(self):
-            chemin = self.path.split("?", 1)[0]
+            parts = urlsplit(self.path)
+            chemin = parts.path
+            if chemin == "/auth/callback":
+                qs = parse_qs(parts.query)
+                token = (qs.get("token") or [""])[0]
+                state = (qs.get("state") or [""])[0]
+                user = (qs.get("user") or [""])[0]
+                ok, info = etat.finaliser_auth_callback(token, state, user)
+                if ok:
+                    safe_user = html.escape(info)
+                    page = (
+                        "<!doctype html><html lang='fr'><head><meta charset='utf-8'>"
+                        "<title>Compagnon PC connecté</title>"
+                        "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:'Segoe UI',system-ui,sans-serif;background:#faf6ef;color:#1b1815}"
+                        ".c{max-width:420px;padding:28px;border:2px solid #1b1815;border-radius:18px;background:#fff;box-shadow:5px 5px 0 rgba(27,24,21,.18);text-align:center}"
+                        ".ok{display:inline-block;padding:4px 12px;border-radius:999px;background:#157a42;color:#fff;font-weight:800;font-size:12px;margin-bottom:10px}"
+                        "h1{margin:0 0 8px;font-size:22px}p{margin:0;color:#5a524a;font-size:14px}</style></head>"
+                        f"<body><div class='c'><span class='ok'>CONNECTÉ</span><h1>Bonjour {safe_user}</h1>"
+                        "<p>Compagnon PC est maintenant lié à votre compte. Vous pouvez fermer cet onglet.</p></div></body></html>"
+                    )
+                    return self._envoyer(200, page.encode("utf-8"), "text/html; charset=utf-8")
+                safe_err = html.escape(info)
+                page_err = (
+                    "<!doctype html><html lang='fr'><head><meta charset='utf-8'>"
+                    "<title>Erreur de connexion</title>"
+                    "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:'Segoe UI',system-ui,sans-serif;background:#faf6ef;color:#1b1815}"
+                    ".c{max-width:420px;padding:28px;border:2px solid #1b1815;border-radius:18px;background:#fff;text-align:center}"
+                    "h1{margin:0 0 8px;font-size:20px;color:#c93a32}p{margin:0;color:#5a524a;font-size:14px}</style></head>"
+                    f"<body><div class='c'><h1>Lien refusé</h1><p>{safe_err}</p></div></body></html>"
+                )
+                return self._envoyer(400, page_err.encode("utf-8"), "text/html; charset=utf-8")
             if chemin == "/api/etat":
                 return self._envoyer_json(200, etat.etat_json())
             if chemin == "/api/update":
@@ -286,6 +374,11 @@ def creer_handler(etat: EtatCompagnon, port: int):
                 with etat.lock:
                     cfg = dict(etat.cfg)
                 return self._envoyer_json(200, ping(cfg))
+            if chemin == "/api/auth/start":
+                ouvrir = body.get("open_browser", True) is not False
+                return self._envoyer_json(200, etat.demarrer_auth_navigateur(open_browser=ouvrir))
+            if chemin == "/api/auth/logout":
+                return self._envoyer_json(200, etat.deconnecter_token())
             if chemin == "/api/sync":
                 res = etat.synchroniser(str(body.get("game_key") or ""), str(body.get("status") or ""))
                 return self._envoyer_json(200, res)
@@ -334,6 +427,7 @@ def demarrer_serveur_en_fond(port: int = PORT_DEFAUT, attendre_scan: bool = Fals
 
     serveur = Serveur(("127.0.0.1", port), creer_handler(etat, port))
     port_reel = serveur.server_address[1]
+    etat.port = port_reel
     # Recréer la vérification Origin si port=0 (port aléatoire pour --self-test)
     if port == 0:
         serveur.RequestHandlerClass = creer_handler(etat, port_reel)
@@ -358,6 +452,7 @@ def main():
     args = parser.parse_args()
 
     etat = EtatCompagnon()
+    etat.port = args.port
     etat.scanner(recharger_tests=False)
 
     try:

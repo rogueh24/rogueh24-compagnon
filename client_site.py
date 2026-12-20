@@ -112,6 +112,15 @@ def verifier_url_securisee(site_url: str) -> tuple[bool, str]:
 
 
 def _headers_auth(cfg: dict) -> dict[str, str]:
+    tok = str(cfg.get("auth_token") or "").strip()
+    if tok:
+        return {
+            "Authorization": f"Bearer {tok}",
+            "X-RH24-Compagnon-Token": tok,
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+        }
     user = str(cfg.get("username") or "").strip()
     pwd = str(cfg.get("app_password") or "")
     token = base64.b64encode(f"{user}:{pwd}".encode("utf-8")).decode("ascii")
@@ -128,8 +137,10 @@ def _appel_rest(cfg: dict, methode: str, chemin: str, corps: dict | None = None)
     ok, msg = verifier_url_securisee(site_url)
     if not ok:
         return {"ok": False, "error": msg}
-    if not cfg.get("username") or not cfg.get("app_password"):
-        return {"ok": False, "error": "Identifiant ou Mot de passe d'application manquant."}
+    has_token = bool(str(cfg.get("auth_token") or "").strip())
+    has_basic = bool(cfg.get("username") and cfg.get("app_password"))
+    if not has_token and not has_basic:
+        return {"ok": False, "error": "Connectez-vous via le navigateur (Google / Site) ou renseignez un mot de passe d'application."}
 
     url = f"{site_url}/wp-json/rogueh24/v1{chemin}"
     data = json.dumps(corps).encode("utf-8") if corps is not None else None
@@ -152,6 +163,13 @@ def _appel_rest(cfg: dict, methode: str, chemin: str, corps: dict | None = None)
 
 def ping(cfg: dict) -> dict:
     return _appel_rest(cfg, "GET", "/compagnon/ping")
+
+
+def revoquer_token(cfg: dict) -> dict:
+    """Révoque le jeton 1-clic côté site (tolérant aux erreurs réseau)."""
+    if not str(cfg.get("auth_token") or "").strip():
+        return {"ok": True}
+    return _appel_rest(cfg, "POST", "/compagnon/revoke", {})
 
 
 def sync_games(cfg: dict, games: list[dict]) -> dict:
