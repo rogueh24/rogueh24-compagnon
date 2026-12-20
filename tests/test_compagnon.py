@@ -348,5 +348,68 @@ class TestAuthNavigateurV04(unittest.TestCase):
                     srv.server_close()
 
 
+class TestAutoUpdateV05(unittest.TestCase):
+    def test_url_release_autorisee(self):
+        self.assertTrue(client_site.url_release_autorisee("https://github.com/rogueh24/rogueh24-compagnon/releases/download/v0.5.0/Rogueh24-Compagnon.exe"))
+        self.assertTrue(client_site.url_release_autorisee("https://objects.githubusercontent.com/github-production-release-asset/123"))
+        self.assertTrue(client_site.url_release_autorisee("https://release-assets.githubusercontent.com/abc"))
+        self.assertFalse(client_site.url_release_autorisee("http://github.com/rogueh24/rogueh24-compagnon/releases/download/v0.5.0/a.exe"))
+        self.assertFalse(client_site.url_release_autorisee("https://evil.example/Rogueh24-Compagnon.exe"))
+        self.assertFalse(client_site.url_release_autorisee("https://github.com/other/repo/releases/download/v1/a.exe"))
+
+    def test_parser_sha256sums(self):
+        digest = "a" * 64
+        txt = f"deadbeef  autre.txt\n{digest}  Rogueh24-Compagnon.exe\n"
+        self.assertEqual(client_site.parser_sha256sums(txt), digest)
+        self.assertEqual(client_site.parser_sha256sums(f"{digest} *dist/Rogueh24-Compagnon.exe\n"), digest)
+        self.assertEqual(client_site.parser_sha256sums("rien ici"), "")
+
+    def test_telecharger_et_verifier_maj_ok_et_ko(self):
+        import hashlib
+        from io import BytesIO
+        from unittest.mock import patch
+
+        payload = b"MZ-fake-compagnon-binary-v050"
+        bon_hash = hashlib.sha256(payload).hexdigest()
+        dl = "https://github.com/rogueh24/rogueh24-compagnon/releases/download/v0.5.0/Rogueh24-Compagnon.exe"
+        sm = "https://github.com/rogueh24/rogueh24-compagnon/releases/download/v0.5.0/SHA256SUMS.txt"
+
+        class FakeResp(BytesIO):
+            def __init__(self, data, final_url):
+                super().__init__(data)
+                self._final_url = final_url
+            def geturl(self):
+                return self._final_url
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                self.close()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "Rogueh24-Compagnon.exe.new"
+
+            def fake_ok(req, timeout=15):
+                if req.full_url == sm:
+                    return FakeResp(f"{bon_hash}  Rogueh24-Compagnon.exe\n".encode("utf-8"), sm)
+                return FakeResp(payload, dl)
+
+            with patch.object(client_site, "urlopen", side_effect=fake_ok):
+                r = client_site.telecharger_et_verifier_maj(dl, sm, dest)
+            self.assertTrue(r["ok"])
+            self.assertEqual(r["sha256"], bon_hash)
+            self.assertTrue(dest.is_file())
+
+            dest2 = Path(tmp) / "bad.exe.new"
+            def fake_ko(req, timeout=15):
+                if req.full_url == sm:
+                    return FakeResp(f"{'b' * 64}  Rogueh24-Compagnon.exe\n".encode("utf-8"), sm)
+                return FakeResp(payload, dl)
+
+            with patch.object(client_site, "urlopen", side_effect=fake_ko):
+                r2 = client_site.telecharger_et_verifier_maj(dl, sm, dest2)
+            self.assertFalse(r2["ok"])
+            self.assertFalse(dest2.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

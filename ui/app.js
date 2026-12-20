@@ -421,11 +421,35 @@ async function verifierMiseAJour() {
     if (banner && data && data.update_available && data.latest) {
       el("update-text").textContent = `Nouvelle version v${data.latest} disponible (actuelle : v${data.current}).`;
       el("update-link").href = data.url || "https://github.com/rogueh24/rogueh24-compagnon/releases/latest";
+      const btnInst = el("btn-update-install");
+      if (btnInst) {
+        btnInst.hidden = !data.can_auto_update;
+      }
       banner.hidden = false;
     }
   } catch (e) {
     // Vérification silencieuse : aucune erreur affichée hors ligne
   }
+}
+
+const btnUpd = el("btn-update-install");
+if (btnUpd) {
+  btnUpd.addEventListener("click", async () => {
+    btnUpd.disabled = true;
+    afficherToast("Téléchargement et vérification SHA-256…", "ok");
+    try {
+      const res = await apiPost("/api/update/install", {});
+      if (res.ok) {
+        afficherToast("Mise à jour prête, redémarrage…", "ok");
+      } else {
+        afficherToast(res.error || "Échec de la mise à jour automatique.", "err");
+        btnUpd.disabled = false;
+      }
+    } catch (e) {
+      afficherToast("Erreur lors de la mise à jour.", "err");
+      btnUpd.disabled = false;
+    }
+  });
 }
 
 chargerEtat();

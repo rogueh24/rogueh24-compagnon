@@ -8,8 +8,11 @@ import argparse
 import hmac
 import html
 import json
+import os
 import secrets
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -18,7 +21,15 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import autostart
-from client_site import charger_index_tests, ping, revoquer_token, sync_games, trouver_test_par_titre, verifier_mise_a_jour
+from client_site import (
+    charger_index_tests,
+    ping,
+    revoquer_token,
+    sync_games,
+    telecharger_et_verifier_maj,
+    trouver_test_par_titre,
+    verifier_mise_a_jour,
+)
 from config import (
     APP_VERSION,
     ajouter_historique,
@@ -219,6 +230,38 @@ class EtatCompagnon:
             self.update_checked_at = time.time()
         return res
 
+    def installer_mise_a_jour(self) -> dict:
+        if not getattr(sys, "frozen", False):
+            return {"ok": False, "error": "Mise à jour automatique réservée à l'application Windows (.exe)."}
+        info = self.verifier_update(forcer=True)
+        if not info.get("ok") or not info.get("update_available"):
+            return {"ok": False, "error": "Aucune nouvelle version disponible."}
+        dl_url = str(info.get("download_url") or "")
+        sum_url = str(info.get("sha256_url") or "")
+        if not dl_url or not sum_url:
+            return {"ok": False, "error": "Actifs de mise à jour (exe ou SHA256SUMS.txt) absents de la release."}
+
+        exe_path = Path(sys.executable).resolve()
+        new_path = exe_path.with_name(exe_path.name + ".new")
+        res = telecharger_et_verifier_maj(dl_url, sum_url, new_path)
+        if not res.get("ok"):
+            return res
+
+        # Script batch temporaire : attend la fermeture, remplace l'exe, relance et s'auto-supprime
+        bat_path = Path(tempfile.gettempdir()) / f"rh24-compagnon-update-{os.getpid()}.cmd"
+        bat_content = (
+            "@echo off\r\n"
+            "timeout /t 2 /nobreak >nul\r\n"
+            f'move /Y "{new_path}" "{exe_path}" >nul\r\n'
+            f'start "" "{exe_path}"\r\n'
+            'del "%~f0"\r\n'
+        )
+        bat_path.write_text(bat_content, encoding="utf-8")
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        subprocess.Popen(["cmd.exe", "/c", str(bat_path)], creationflags=flags, close_fds=True)
+        threading.Timer(0.8, lambda: os._exit(0)).start()
+        return {"ok": True, "restarting": True, "version": info.get("latest")}
+
     def maj_config(self, payload: dict) -> dict:
         with self.lock:
             nouvelle = dict(self.cfg)
@@ -379,6 +422,8 @@ def creer_handler(etat: EtatCompagnon, port: int):
                 return self._envoyer_json(200, etat.demarrer_auth_navigateur(open_browser=ouvrir))
             if chemin == "/api/auth/logout":
                 return self._envoyer_json(200, etat.deconnecter_token())
+            if chemin == "/api/update/install":
+                return self._envoyer_json(200, etat.installer_mise_a_jour())
             if chemin == "/api/sync":
                 res = etat.synchroniser(str(body.get("game_key") or ""), str(body.get("status") or ""))
                 return self._envoyer_json(200, res)

@@ -144,6 +144,10 @@ h2 {
   box-shadow: 1px 1px 0 var(--border);
 }
 
+.btn[hidden] {
+  display: none;
+}
+
 .btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;

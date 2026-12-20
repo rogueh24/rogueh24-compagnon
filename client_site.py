@@ -1,7 +1,10 @@
 """Client HTTP pour rogueh24.fr (catalogue static recherche.json + REST Compagnon)."""
 import base64
+import hashlib
+import hmac
 import json
 import re
+import sys
 import time
 import unicodedata
 from pathlib import Path
@@ -216,6 +219,71 @@ def comparer_versions(courante: str, distante: str) -> bool:
     return td > tc
 
 
+def url_release_autorisee(url: str) -> bool:
+    """N'accepte que les URLs HTTPS GitHub officielles du dépôt Compagnon."""
+    p = urlsplit(str(url or "").strip())
+    if p.scheme.lower() != "https":
+        return False
+    host = (p.hostname or "").lower()
+    path = p.path or ""
+    if host == "github.com":
+        return path.startswith("/rogueh24/rogueh24-compagnon/")
+    return host in ("objects.githubusercontent.com", "release-assets.githubusercontent.com")
+
+
+def parser_sha256sums(texte: str, nom_fichier: str = "Rogueh24-Compagnon.exe") -> str:
+    """Extrait l'empreinte SHA-256 (64 hex) correspondant à `nom_fichier`."""
+    cible = nom_fichier.lower()
+    for ligne in str(texte or "").splitlines():
+        m = re.match(r"^\s*([a-fA-F0-9]{64})\s+\*?(.+?)\s*$", ligne)
+        if not m:
+            continue
+        nom = m.group(2).strip().rsplit("/", 1)[-1].rsplit("\\", 1)[-1].lower()
+        if nom == cible:
+            return m.group(1).lower()
+    return ""
+
+
+def telecharger_et_verifier_maj(download_url: str, sha256_url: str, dest_path: Path, timeout: int = 60) -> dict:
+    """Télécharge la MAJ et vérifie son empreinte SHA-256 avant remplacement."""
+    if not url_release_autorisee(download_url) or not url_release_autorisee(sha256_url):
+        return {"ok": False, "error": "Source de mise à jour non autorisée."}
+
+    try:
+        req_sum = Request(sha256_url, headers={"User-Agent": USER_AGENT, "Accept": "text/plain"})
+        with urlopen(req_sum, timeout=min(15, timeout)) as r:
+            sums_txt = r.read().decode("utf-8", errors="replace")
+        attendu = parser_sha256sums(sums_txt, "Rogueh24-Compagnon.exe")
+        if not attendu:
+            return {"ok": False, "error": "Empreinte SHA-256 introuvable dans SHA256SUMS.txt."}
+
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        h = hashlib.sha256()
+        req_bin = Request(download_url, headers={"User-Agent": USER_AGENT, "Accept": "application/octet-stream"})
+        with urlopen(req_bin, timeout=timeout) as r, dest_path.open("wb") as out:
+            if not url_release_autorisee(r.geturl()):
+                raise ValueError("Redirection non autorisée.")
+            while True:
+                chunk = r.read(65536)
+                if not chunk:
+                    break
+                h.update(chunk)
+                out.write(chunk)
+
+        calcule = h.hexdigest().lower()
+        if not hmac.compare_digest(calcule, attendu):
+            dest_path.unlink(missing_ok=True)
+            return {"ok": False, "error": "Vérification SHA-256 échouée : fichier supprimé."}
+
+        return {"ok": True, "path": str(dest_path), "sha256": calcule}
+    except (OSError, URLError, ValueError) as err:
+        try:
+            dest_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return {"ok": False, "error": str(err)}
+
+
 def verifier_mise_a_jour(
     version_courante: str = APP_VERSION,
     repo: str = "rogueh24/rogueh24-compagnon",
@@ -231,12 +299,27 @@ def verifier_mise_a_jour(
         html_url = str(data.get("html_url") or f"https://github.com/{repo}/releases/latest")
         if not latest:
             return {"ok": False, "update_available": False, "current": version_courante}
+        download_url = ""
+        sha256_url = ""
+        for asset in data.get("assets") or []:
+            if not isinstance(asset, dict):
+                continue
+            nom = str(asset.get("name") or "")
+            aurl = str(asset.get("browser_download_url") or "")
+            if nom == "Rogueh24-Compagnon.exe" and url_release_autorisee(aurl):
+                download_url = aurl
+            elif nom == "SHA256SUMS.txt" and url_release_autorisee(aurl):
+                sha256_url = aurl
+        can_auto = bool(getattr(sys, "frozen", False) and download_url and sha256_url)
         return {
             "ok": True,
             "update_available": comparer_versions(version_courante, latest),
             "current": version_courante,
             "latest": latest,
             "url": html_url,
+            "download_url": download_url,
+            "sha256_url": sha256_url,
+            "can_auto_update": can_auto,
         }
     except (OSError, URLError, ValueError) as err:
         return {"ok": False, "update_available": False, "current": version_courante, "error": str(err)}

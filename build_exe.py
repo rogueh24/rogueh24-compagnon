@@ -61,9 +61,12 @@ def compiler() -> None:
 
     taille_mo = DIST_EXE.stat().st_size / (1024 * 1024)
     digest = sha256_fichier(DIST_EXE)
+    sums_path = DIST_EXE.parent / "SHA256SUMS.txt"
+    sums_path.write_text(f"{digest}  {DIST_EXE.name}\n", encoding="utf-8")
     print(f"\nOK {DIST_EXE}")
     print(f"Taille : {taille_mo:.2f} Mo ({DIST_EXE.stat().st_size} octets)")
     print(f"SHA-256 : {digest}")
+    print(f"Empreinte écrite : {sums_path}")
 
 
 if __name__ == "__main__":
