@@ -4,3 +4,8 @@ __pycache__/
 .env
 _tmp/
 *.log
+.venv-build/
+build/
+dist/
+*.spec
+*.exe

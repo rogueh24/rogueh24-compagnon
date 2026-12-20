@@ -13,14 +13,24 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import autostart
 from client_site import charger_index_tests, ping, sync_games, trouver_test_par_titre
 from config import charger_config, charger_sessions, config_publique, sauvegarder_config, sauvegarder_sessions
 from detecteur import SuiveurSession
 from pont_obs import mettre_a_jour_jeu_obs
 from scanner import scanner_tout
 
-RACINE = Path(__file__).resolve().parent
+
+def dossier_ressources() -> Path:
+    """Retourne le dossier embarqué PyInstaller (_MEIPASS) ou le dossier source."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(getattr(sys, "_MEIPASS"))
+    return Path(__file__).resolve().parent
+
+
+RACINE = dossier_ressources()
 UI_DIR = RACINE / "ui"
+ASSETS_DIR = RACINE / "assets"
 PORT_DEFAUT = 8772
 
 TYPES = {
@@ -113,7 +123,7 @@ class EtatCompagnon:
                 "last_scan": self.last_scan,
                 "last_sync": self.last_sync,
                 "last_obs": self.last_obs,
-                "config": config_publique(self.cfg),
+                "config": {**config_publique(self.cfg), "autostart": autostart.est_actif()},
             }
 
     def maj_config(self, payload: dict) -> dict:
@@ -132,7 +142,13 @@ class EtatCompagnon:
             elif isinstance(payload.get("app_password"), str) and payload["app_password"] != "":
                 nouvelle["app_password"] = payload["app_password"]
             self.cfg = sauvegarder_config(nouvelle)
-            return config_publique(self.cfg)
+            pub = config_publique(self.cfg)
+        if "autostart" in payload:
+            res_as = autostart.definir_autostart(bool(payload["autostart"]))
+            pub["autostart"] = bool(res_as.get("enabled", autostart.est_actif()))
+        else:
+            pub["autostart"] = autostart.est_actif()
+        return pub
 
     def synchroniser(self, game_key: str = "", status: str = "") -> dict:
         with self.lock:
@@ -263,6 +279,39 @@ def boucle_detection(etat: EtatCompagnon, stop_event: threading.Event):
         with etat.lock:
             delai = int(etat.cfg.get("scan_interval_sec", 5))
         stop_event.wait(max(2, min(60, delai)))
+
+
+def demarrer_serveur_en_fond(port: int = PORT_DEFAUT, attendre_scan: bool = False):
+    """Démarre le serveur HTTP local + détection en arrière-plan (pour app_desktop.py)."""
+    etat = EtatCompagnon()
+    scan_pret = threading.Event()
+
+    def _scan_initial():
+        try:
+            etat.scanner(recharger_tests=False)
+        finally:
+            scan_pret.set()
+
+    t_scan = threading.Thread(target=_scan_initial, daemon=True)
+    t_scan.start()
+
+    serveur = Serveur(("127.0.0.1", port), creer_handler(etat, port))
+    port_reel = serveur.server_address[1]
+    # Recréer la vérification Origin si port=0 (port aléatoire pour --self-test)
+    if port == 0:
+        serveur.RequestHandlerClass = creer_handler(etat, port_reel)
+
+    stop_event = threading.Event()
+    t_det = threading.Thread(target=boucle_detection, args=(etat, stop_event), daemon=True)
+    t_det.start()
+
+    t_srv = threading.Thread(target=serveur.serve_forever, daemon=True)
+    t_srv.start()
+
+    if attendre_scan:
+        scan_pret.wait(timeout=20)
+
+    return serveur, etat, stop_event, f"http://127.0.0.1:{port_reel}/"
 
 
 def main():

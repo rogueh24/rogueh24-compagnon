@@ -1,8 +1,16 @@
-# Compagnon PC Rogueh24 (v0.1.0 — Prototype)
+# Compagnon PC Rogueh24 (v0.2.0 — Application Windows)
 
-Petit logiciel local (Python 3 seul, **rien à installer**) pour relier votre bibliothèque de jeux PC à votre backlog [rogueh24.fr](https://rogueh24.fr) et, en option, à votre dock OBS.
+Application Windows autonome pour relier votre bibliothèque de jeux PC à votre backlog [rogueh24.fr](https://rogueh24.fr) et, en option, à votre dock OBS — **sans rien installer ni Python requis**.
 
-## Ce que fait le prototype
+## Télécharger et lancer (`Rogueh24-Compagnon.exe`)
+
+1. Téléchargez **`Rogueh24-Compagnon.exe`** (~19 Mo) depuis la dernière [release GitHub](https://github.com/rogueh24/rogueh24-compagnon/releases/latest).
+2. Double-cliquez dessus : une fenêtre native s'ouvre directement (moteur Edge WebView2 intégré à Windows), et une icône **R24** apparaît près de l'horloge (systray).
+3. Fermer la fenêtre laisse le Compagnon actif en arrière-plan pour continuer à détecter vos jeux (clic droit sur l'icône **R24** → *Ouvrir*, *Rescanner les jeux*, *Synchroniser le backlog*, *Démarrer avec Windows*, *Quitter*).
+
+> **Avertissement Windows SmartScreen** : comme l'application est gratuite et ne dispose pas encore d'un certificat de signature payant (~100–300 €/an), Windows affiche *« Windows a protégé votre PC »* au premier lancement. Cliquez sur **Informations complémentaires → Exécuter quand même**. Le code source complet et l'empreinte **SHA-256** sont publiés avec chaque release GitHub pour vérification.
+
+## Ce que fait l'application
 
 - **Détection locale des launchers** (lecture seule) :
   - **Steam** : registre `HKCU\Software\Valve\Steam`, `libraryfolders.vdf`, `appmanifest_*.acf`, et temps de jeu dans `userdata/*/config/localconfig.vdf` (outils/runtimes exclus automatiquement).
@@ -11,29 +19,24 @@ Petit logiciel local (Python 3 seul, **rien à installer**) pour relier votre bi
   - **Playnite** : `%APPDATA%\Playnite\library\games` ou `%LOCALAPPDATA%\Playnite\library\games`.
 - **Détection du jeu en cours** : surveille les processus Windows (`ctypes` `kernel32`, zéro dépendance) et suit la durée de session.
 - **Croisement avec les tests Rogueh24** : lit et met en cache (6 h) `https://rogueh24.fr/wp-content/uploads/rh24/recherche.json` pour afficher la note et le lien vers le test de chaque jeu PC détecté.
-- **Synchro Backlog** : communique avec les endpoints REST `rogueh24/v1/compagnon/ping` et `/sync` de `rogueh24-ultimate` via un **Mot de passe d'application WordPress** (stocké localement dans `%APPDATA%\Rogueh24Compagnon\config.json`, jamais renvoyé au navigateur ni commité).
-- **Pont OBS (optionnel)** : si activé, met à jour uniquement la clé `jeu` dans le dock OBS local (`http://127.0.0.1:8771/`) sans écraser les autres réglages.
+- **Synchro Backlog** : communique avec les endpoints REST `rogueh24/v1/compagnon/ping` et `/sync` de `rogueh24-ultimate` (actifs en ligne depuis **`v6.10.466`**) via un **Mot de passe d'application WordPress** (stocké localement dans `%APPDATA%\Rogueh24Compagnon\config.json`, jamais renvoyé au navigateur ni commité).
+- **Démarrage avec Windows (opt-in)** : case à cocher dans les réglages ou dans le menu du systray (inscrit `Rogueh24-Compagnon.exe --minimized` dans `HKCU\...\Run`, sans droits admin).
+- **Pont OBS (optionnel)** : met à jour uniquement la clé `jeu` dans le dock OBS local (`http://127.0.0.1:8771/`) sans écraser les autres réglages.
 
-## Lancer
-
-Double-cliquez sur **`Compagnon RH24.bat`** ou exécutez :
-
-```powershell
-python -X utf8 serveur.py
-```
-
-Puis ouvrez <http://127.0.0.1:8772/> (ou laissez le `.bat` ouvrir le navigateur).
-
-## Limites connues (v0.1.0)
-
-- Les endpoints `rogueh24/v1/compagnon/*` sont dans `rogueh24-ultimate` sur `main` mais **pas encore déployés en production** sur `rogueh24.fr`.
-- Le temps de jeu local n'est enregistré qu'en mémoire/JSON dans `%APPDATA%\Rogueh24Compagnon\sessions.json` à la fin d'une session.
-- Pas encore d'icône dans la zone de notification (systray) ni de lancement automatique au démarrage de Windows.
-- La synchro ne crée pas encore de nouvelles fiches IGDB côté serveur : elle met à jour les jeux déjà présents dans votre backlog.
-
-## Tests
+## Lancer depuis les sources / Compiler le `.exe`
 
 ```powershell
-python -X utf8 scanner.py
+# Mode source (Python 3 seul)
+python -X utf8 app_desktop.py      # fenêtre native + systray (ou Compagnon RH24.bat)
+python -X utf8 scanner.py          # scan lecture seule en console
 python -X utf8 -m unittest discover -s tests -v
+
+# Recompiler dist/Rogueh24-Compagnon.exe (venv isolé .venv-build)
+python -X utf8 build_exe.py
 ```
+
+## Limites connues (v0.2.0)
+
+- Binaire non signé (avertissement SmartScreen au premier lancement).
+- Connexion via Mot de passe d'application WordPress (un bouton « Connecter mon compte en 1 clic » est prévu dans une prochaine version).
+- La synchro ne crée pas encore de nouvelles fiches IGDB côté serveur : elle met à jour les jeux déjà présents dans votre backlog.

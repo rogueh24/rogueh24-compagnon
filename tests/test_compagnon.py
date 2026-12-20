@@ -8,11 +8,13 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE))
 
+import autostart  # noqa: E402
 import client_site  # noqa: E402
 import config  # noqa: E402
 import detecteur  # noqa: E402
 import pont_obs  # noqa: E402
 import scanner  # noqa: E402
+import serveur  # noqa: E402
 
 
 class TestScannerSteam(unittest.TestCase):
@@ -187,6 +189,33 @@ class TestPontObs(unittest.TestCase):
     def test_refus_url_distante(self):
         res = pont_obs.mettre_a_jour_jeu_obs("http://example.com:8771", "Hades")
         self.assertFalse(res["ok"])
+
+
+class TestDesktop(unittest.TestCase):
+    def test_dossier_ressources_source(self):
+        p = serveur.dossier_ressources()
+        self.assertTrue((p / "ui" / "index.html").is_file())
+
+    def test_commande_demarrage_frozen_et_source(self):
+        cmd_frozen = autostart.commande_demarrage(frozen=True, executable=r"C:\Apps\Rogueh24-Compagnon.exe")
+        self.assertEqual(cmd_frozen, r'"C:\Apps\Rogueh24-Compagnon.exe" --minimized')
+        cmd_src = autostart.commande_demarrage(frozen=False, executable=r"C:\Python\python.exe", script_path=Path(r"C:\Claude\rogueh24-compagnon\app_desktop.py"))
+        self.assertIn("--minimized", cmd_src)
+        self.assertIn("app_desktop.py", cmd_src)
+
+    def test_demarrer_serveur_en_fond_et_api_etat(self):
+        from urllib.request import urlopen
+        srv, _, stop_event, url = serveur.demarrer_serveur_en_fond(port=0, attendre_scan=True)
+        try:
+            with urlopen(f"{url}api/etat", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                data = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(data["ok"])
+                self.assertIn("autostart", data["config"])
+        finally:
+            stop_event.set()
+            srv.shutdown()
+            srv.server_close()
 
 
 if __name__ == "__main__":

@@ -180,6 +180,7 @@ function renderEtat(data) {
     el("cfg-site-url").value = data.config.site_url || "https://rogueh24.fr";
     el("cfg-username").value = data.config.username || "";
     el("cfg-auto-sync").checked = Boolean(data.config.auto_sync);
+    el("cfg-autostart").checked = Boolean(data.config.autostart);
     el("cfg-obs-bridge").checked = Boolean(data.config.obs_bridge);
     el("cfg-obs-url").value = data.config.obs_dock_url || "http://127.0.0.1:8771";
     configChargee = true;
@@ -246,6 +247,7 @@ el("form-config").addEventListener("submit", async (ev) => {
     username: el("cfg-username").value.trim(),
     app_password: el("cfg-password").value,
     auto_sync: el("cfg-auto-sync").checked,
+    autostart: el("cfg-autostart").checked,
     obs_bridge: el("cfg-obs-bridge").checked,
     obs_dock_url: el("cfg-obs-url").value.trim(),
   };
