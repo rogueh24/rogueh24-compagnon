@@ -12,6 +12,7 @@ import autostart  # noqa: E402
 import client_site  # noqa: E402
 import config  # noqa: E402
 import detecteur  # noqa: E402
+import maj  # noqa: E402
 import pont_obs  # noqa: E402
 import scanner  # noqa: E402
 import serveur  # noqa: E402
@@ -409,6 +410,64 @@ class TestAutoUpdateV05(unittest.TestCase):
                 r2 = client_site.telecharger_et_verifier_maj(dl, sm, dest2)
             self.assertFalse(r2["ok"])
             self.assertFalse(dest2.exists())
+
+
+class TestEchangeMaj(unittest.TestCase):
+    def test_remplacer_exe_ok_et_nettoyage_au_demarrage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "Rogueh24 Compagnon é.exe"
+            exe.write_bytes(b"ancien")
+            maj.chemin_new(exe).write_bytes(b"neuf")
+            self.assertTrue(maj.remplacer_exe(exe, maj.chemin_new(exe))["ok"])
+            self.assertEqual(exe.read_bytes(), b"neuf")
+            self.assertFalse(maj.chemin_new(exe).exists())
+            self.assertTrue(maj.chemin_old(exe).exists())
+            maj.chemin_new(exe).write_bytes(b"reste d'un echange rate")
+            maj.finir_au_demarrage(exe)
+            self.assertFalse(maj.chemin_old(exe).exists())
+            self.assertFalse(maj.chemin_new(exe).exists())
+            self.assertEqual(exe.read_bytes(), b"neuf")
+
+    def test_remplacer_exe_echec_remet_l_ancien_et_supprime_new(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "Rogueh24-Compagnon.exe"
+            exe.write_bytes(b"ancien")
+            neuf = maj.chemin_new(exe)
+            neuf.write_bytes(b"neuf")
+            vrai_replace = maj.os.replace
+
+            def replace_bloque(src, dst):
+                if Path(src) == neuf:
+                    raise PermissionError("bloque")
+                return vrai_replace(src, dst)
+
+            with patch.object(maj.os, "replace", side_effect=replace_bloque):
+                r = maj.remplacer_exe(exe, neuf, essais=2)
+            self.assertFalse(r["ok"])
+            self.assertIn("ancienne version reste en place", r["error"])
+            self.assertEqual(exe.read_bytes(), b"ancien")
+            self.assertFalse(neuf.exists())
+            self.assertFalse(maj.chemin_old(exe).exists())
+
+    def test_env_instance_independante(self):
+        from unittest.mock import patch
+
+        with patch.dict(maj.os.environ, {"_PYI_APPLICATION_HOME_DIR": "x", "_MEIPASS2": "y"}):
+            env = maj.env_instance_independante()
+        self.assertEqual(env["PYINSTALLER_RESET_ENVIRONMENT"], "1")
+        self.assertNotIn("_PYI_APPLICATION_HOME_DIR", env)
+        self.assertNotIn("_MEIPASS2", env)
+
+    def test_api_maj_essai_boucle_locale_seulement(self):
+        from unittest.mock import patch
+
+        with patch.dict(client_site.os.environ, {"RH24_COMPAGNON_MAJ_API": "http://exemple.com/x"}):
+            self.assertFalse(client_site.url_release_autorisee("http://exemple.com/x.exe"))
+        with patch.dict(client_site.os.environ, {"RH24_COMPAGNON_MAJ_API": "http://127.0.0.1:9/latest"}):
+            self.assertTrue(client_site.url_release_autorisee("http://127.0.0.1:9/x.exe"))
+        self.assertFalse(client_site.url_release_autorisee("http://127.0.0.1:9/x.exe"))
 
 
 class TestBibliothequesCompletes(unittest.TestCase):

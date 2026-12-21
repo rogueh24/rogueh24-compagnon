@@ -3,6 +3,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import re
 import sys
 import time
@@ -219,9 +220,17 @@ def comparer_versions(courante: str, distante: str) -> bool:
     return td > tc
 
 
+def _api_maj_essai() -> str:
+    """Banc d'essai de bout en bout : RH24_COMPAGNON_MAJ_API, accepté seulement en boucle locale."""
+    url = os.environ.get("RH24_COMPAGNON_MAJ_API", "").strip()
+    return url if urlsplit(url).hostname in ("127.0.0.1", "localhost") else ""
+
+
 def url_release_autorisee(url: str) -> bool:
     """N'accepte que les URLs HTTPS GitHub officielles du dépôt Compagnon."""
     p = urlsplit(str(url or "").strip())
+    if _api_maj_essai() and p.hostname in ("127.0.0.1", "localhost"):
+        return True
     if p.scheme.lower() != "https":
         return False
     host = (p.hostname or "").lower()
@@ -290,7 +299,7 @@ def verifier_mise_a_jour(
     timeout: int = 5,
 ) -> dict:
     """Vérifie silencieusement la dernière release GitHub publique."""
-    url = f"https://api.github.com/repos/{repo}/releases/latest"
+    url = _api_maj_essai() or f"https://api.github.com/repos/{repo}/releases/latest"
     req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"})
     try:
         with urlopen(req, timeout=timeout) as resp:

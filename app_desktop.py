@@ -17,6 +17,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 import autostart
+import maj
 from serveur import ASSETS_DIR, PORT_DEFAUT, demarrer_serveur_en_fond
 
 
@@ -79,11 +80,15 @@ def main() -> int:
     parser.add_argument("--minimized", action="store_true", help="Démarrer dans la zone de notification.")
     parser.add_argument("--browser", action="store_true", help="Ouvrir dans le navigateur au lieu de la fenêtre native.")
     parser.add_argument("--self-test", action="store_true", help="Vérifie le serveur embarqué puis quitte.")
+    parser.add_argument("--apres-maj", type=int, default=0, metavar="PID", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     if args.self_test:
         test_port = 0 if args.port == PORT_DEFAUT else args.port
         return _executer_self_test(test_port)
+
+    if getattr(sys, "frozen", False):
+        maj.finir_au_demarrage(Path(sys.executable).resolve(), args.apres_maj)
 
     port = int(args.port)
     try:

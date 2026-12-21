@@ -10,9 +10,7 @@ import html
 import json
 import os
 import secrets
-import subprocess
 import sys
-import tempfile
 import threading
 import time
 import webbrowser
@@ -21,6 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import autostart
+import maj
 from client_site import (
     charger_index_tests,
     ping,
@@ -290,23 +289,22 @@ class EtatCompagnon:
             return {"ok": False, "error": "Actifs de mise à jour (exe ou SHA256SUMS.txt) absents de la release."}
 
         exe_path = Path(sys.executable).resolve()
-        new_path = exe_path.with_name(exe_path.name + ".new")
+        new_path = maj.chemin_new(exe_path)
         res = telecharger_et_verifier_maj(dl_url, sum_url, new_path)
         if not res.get("ok"):
             return res
 
-        # Script batch temporaire : attend la fermeture, remplace l'exe, relance et s'auto-supprime
-        bat_path = Path(tempfile.gettempdir()) / f"rh24-compagnon-update-{os.getpid()}.cmd"
-        bat_content = (
-            "@echo off\r\n"
-            "timeout /t 2 /nobreak >nul\r\n"
-            f'move /Y "{new_path}" "{exe_path}" >nul\r\n'
-            f'start "" "{exe_path}"\r\n'
-            'del "%~f0"\r\n'
-        )
-        bat_path.write_text(bat_content, encoding="utf-8")
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        subprocess.Popen(["cmd.exe", "/c", str(bat_path)], creationflags=flags, close_fds=True)
+        res = maj.remplacer_exe(exe_path, new_path)
+        if not res.get("ok"):
+            return {**res, "url": info.get("url")}
+        args = ["--apres-maj", str(os.getpid())]
+        if self.port != PORT_DEFAUT:
+            args += ["--port", str(self.port)]
+        try:
+            maj.relancer(exe_path, args)
+        except OSError as err:
+            maj.annuler_remplacement(exe_path)
+            return {"ok": False, "error": f"Nouvelle version téléchargée mais impossible à lancer ({err}). Ancienne version remise.", "url": info.get("url")}
         threading.Timer(0.8, lambda: os._exit(0)).start()
         return {"ok": True, "restarting": True, "version": info.get("latest")}
 
