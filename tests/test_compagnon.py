@@ -535,3 +535,36 @@ class TestBibliothequesCompletes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBlocObsCache(unittest.TestCase):
+    """Le bloc OBS n'apparaît que pour qui s'en sert (pont allumé ou dock qui répond)."""
+
+    def _etat(self, obs_bridge: bool):
+        etat = serveur.EtatCompagnon()
+        etat.cfg = {**config.DEFAUT_CONFIG, "obs_bridge": obs_bridge}
+        return etat
+
+    def test_sans_dock_bloc_cache(self):
+        from unittest.mock import patch
+        etat = self._etat(False)
+        with patch.object(serveur, "dock_repond", return_value=False):
+            etat.sonder_dock_obs()
+        self.assertFalse(etat.etat_json()["obs_visible"])
+
+    def test_pont_allume_ou_dock_present_bloc_visible(self):
+        from unittest.mock import patch
+        self.assertTrue(self._etat(True).etat_json()["obs_visible"])
+        etat = self._etat(False)
+        with patch.object(serveur, "dock_repond", return_value=True):
+            etat.sonder_dock_obs()
+        self.assertTrue(etat.etat_json()["obs_visible"])
+
+    def test_html_cache_par_defaut(self):
+        html = (serveur.dossier_ressources() / "ui" / "index.html").read_text(encoding="utf-8")
+        for marque in ('id="obs-bloc" hidden', 'id="btn-obs-test" class="btn btn-sec" hidden',
+                       'id="info-obs-row" hidden', 'id="aide-obs" hidden'):
+            self.assertIn(marque, html)
+
+    def test_sonde_refuse_url_distante(self):
+        self.assertFalse(pont_obs.dock_repond("http://example.com:8771"))

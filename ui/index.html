@@ -140,25 +140,27 @@
             <input id="cfg-autostart" type="checkbox">
             <span>Lancer au démarrage de Windows</span>
           </label>
-          <hr class="sep">
-          <label class="check-row">
-            <input id="cfg-obs-bridge" type="checkbox">
-            <span>Pont local Dock OBS (127.0.0.1:8771)</span>
-          </label>
-          <label class="field">
-            <span>URL du Dock OBS</span>
-            <input id="cfg-obs-url" type="url" placeholder="http://127.0.0.1:8771">
-          </label>
+          <div id="obs-bloc" hidden>
+            <hr class="sep">
+            <label class="check-row">
+              <input id="cfg-obs-bridge" type="checkbox">
+              <span>Pont local Dock OBS (127.0.0.1:8771)</span>
+            </label>
+            <label class="field">
+              <span>URL du Dock OBS</span>
+              <input id="cfg-obs-url" type="url" placeholder="http://127.0.0.1:8771">
+            </label>
+          </div>
           <div class="btn-group">
             <button type="submit" class="btn btn-pri">Enregistrer</button>
             <button type="button" id="btn-ping" class="btn btn-sec">Tester le site</button>
-            <button type="button" id="btn-obs-test" class="btn btn-sec">Tester OBS</button>
+            <button type="button" id="btn-obs-test" class="btn btn-sec" hidden>Tester OBS</button>
           </div>
         </form>
         <div class="status-box" id="status-box">
           <div><strong>Catalogue tests :</strong> <span id="info-catalog">—</span></div>
           <div><strong>Dernière synchro :</strong> <span id="info-sync">jamais</span></div>
-          <div><strong>Pont OBS :</strong> <span id="info-obs">inactif</span></div>
+          <div id="info-obs-row" hidden><strong>Pont OBS :</strong> <span id="info-obs">inactif</span></div>
         </div>
         <hr class="sep">
         <div class="history-box">
@@ -205,7 +207,7 @@
           <p>Les jeux déjà dans votre backlog en ligne reçoivent le statut « En cours / Terminé » et votre temps de jeu cumulé.</p>
         </div>
       </div>
-      <div class="aide-card">
+      <div class="aide-card" id="aide-obs" hidden>
         <span class="aide-tag">4</span>
         <div>
           <h3>Pont OBS</h3>

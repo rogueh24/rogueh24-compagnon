@@ -213,6 +213,16 @@ function renderEtat(data) {
       el("info-sync").textContent = `erreur : ${data.last_sync.error || "?"}`;
     }
   }
+  // Bloc OBS : seulement si le pont est allumé ou si un dock répond (option du propriétaire).
+  const obsVisible = Boolean(data.obs_visible);
+  for (const id of ["obs-bloc", "btn-obs-test", "info-obs-row", "aide-obs"]) {
+    el(id).hidden = !obsVisible;
+  }
+  let numAide = 0;
+  for (const tag of document.querySelectorAll(".aide-card:not([hidden]) .aide-tag")) {
+    numAide += 1;
+    tag.textContent = String(numAide);
+  }
   if (data.last_obs) {
     el("info-obs").textContent = data.last_obs.message || (data.last_obs.ok ? "OK" : "erreur");
   }

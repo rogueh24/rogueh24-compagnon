@@ -26,6 +26,18 @@ def extraire_reglages_js(texte: str) -> dict:
         return {}
 
 
+def dock_repond(dock_url: str, timeout: float = 0.6) -> bool:
+    """Sonde courte : un Dock OBS RH24 tourne-t-il à cette adresse locale ?"""
+    base = str(dock_url or "").rstrip("/")
+    if not est_url_locale(base):
+        return False
+    try:
+        with urlopen(Request(f"{base}/overlays/reglages.js"), timeout=timeout) as resp:
+            return 200 <= resp.status < 300 and b"RH24_DOCK" in resp.read(65536)
+    except (URLError, OSError, ValueError):
+        return False
+
+
 def mettre_a_jour_jeu_obs(dock_url: str, titre_jeu: str) -> dict:
     """Met à jour la clé `jeu` dans le dock OBS local en préservant toutes les autres clés."""
     base = str(dock_url or "").rstrip("/")

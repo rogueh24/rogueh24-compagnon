@@ -43,7 +43,7 @@ from config import (
     sauvegarder_sessions,
 )
 from detecteur import SuiveurSession
-from pont_obs import mettre_a_jour_jeu_obs
+from pont_obs import dock_repond, mettre_a_jour_jeu_obs
 from scanner import scanner_tout
 
 
@@ -83,6 +83,7 @@ class EtatCompagnon:
         self.last_sync: dict | None = None
         self.last_obs: dict | None = None
         self.obs_dernier_titre: str | None = None
+        self.obs_dock_present: bool = False
         self.update_cache: dict | None = None
         self.update_checked_at: float = 0.0
         self.auth_state: str = ""
@@ -224,8 +225,17 @@ class EtatCompagnon:
                 "last_scan": self.last_scan,
                 "last_sync": self.last_sync,
                 "last_obs": self.last_obs,
+                "obs_visible": bool(self.cfg.get("obs_bridge")) or self.obs_dock_present,
                 "config": {**config_publique(self.cfg), "autostart": autostart.est_actif()},
             }
+
+    def sonder_dock_obs(self) -> None:
+        """Sonde le Dock OBS une fois (en fond) : le bloc OBS ne s'affiche que s'il sert."""
+        with self.lock:
+            url = self.cfg.get("obs_dock_url", "http://127.0.0.1:8771")
+        present = dock_repond(url)
+        with self.lock:
+            self.obs_dock_present = present
 
     def verifier_update(self, forcer: bool = False) -> dict:
         with self.lock:
@@ -480,6 +490,7 @@ def demarrer_serveur_en_fond(port: int = PORT_DEFAUT, attendre_scan: bool = Fals
 
     t_scan = threading.Thread(target=_scan_initial, daemon=True)
     t_scan.start()
+    threading.Thread(target=etat.sonder_dock_obs, daemon=True).start()
 
     serveur = Serveur(("127.0.0.1", port), creer_handler(etat, port))
     port_reel = serveur.server_address[1]
@@ -509,6 +520,7 @@ def main():
 
     etat = EtatCompagnon()
     etat.port = args.port
+    threading.Thread(target=etat.sonder_dock_obs, daemon=True).start()
     etat.scanner(recharger_tests=False)
 
     try:

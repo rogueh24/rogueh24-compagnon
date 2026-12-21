@@ -777,3 +777,10 @@ code {
   justify-content: flex-end;
   margin-top: 16px;
 }
+
+/* Le bloc OBS caché ne doit jamais réapparaître par un display de classe. */
+#obs-bloc[hidden],
+#info-obs-row[hidden],
+.aide-card[hidden] {
+  display: none;
+}
