@@ -43,7 +43,70 @@ async function apiPost(url, payload = {}) {
   return resp.json();
 }
 
+let renommageEnCours = false;
+
+function renommerJeu(j, titleSpan) {
+  renommageEnCours = true;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "rename-input";
+  input.value = j.title;
+  input.maxLength = 120;
+  input.setAttribute("aria-label", "Nouveau nom du jeu");
+  titleSpan.replaceWith(input);
+  input.focus();
+  input.select();
+  let fini = false;
+  const terminer = async (enregistrer) => {
+    if (fini) return;
+    fini = true;
+    renommageEnCours = false;
+    if (enregistrer && input.value.trim() !== j.title) {
+      const res = await apiPost("/api/jeux/renommer", { key: j.key, title: input.value.trim() });
+      if (res.ok) {
+        renderEtat(res);
+        afficherToast("Nom enregistré.", "ok");
+        return;
+      }
+      afficherToast(res.error || "Renommage impossible.", "err");
+    }
+    renderJeux();
+  };
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") { ev.preventDefault(); terminer(true); }
+    if (ev.key === "Escape") terminer(false);
+  });
+  input.addEventListener("blur", () => terminer(true));
+}
+
+function renderDossiers(cfg) {
+  const liste = el("dossiers-liste");
+  liste.textContent = "";
+  const dossiers = (cfg && cfg.dossiers_jeux) || [];
+  el("dossiers-aide").hidden = dossiers.length > 0;
+  for (const chemin of dossiers) {
+    const li = document.createElement("li");
+    const txt = document.createElement("span");
+    txt.className = "dossier-chemin";
+    txt.textContent = chemin;
+    txt.title = chemin;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn btn-sec btn-sm";
+    b.textContent = "Retirer";
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      const res = await apiPost("/api/dossiers/retirer", { path: chemin });
+      if (res.ok) renderEtat(res);
+      else afficherToast(res.error || "Erreur.", "err");
+    });
+    li.append(txt, b);
+    liste.appendChild(li);
+  }
+}
+
 function renderJeux() {
+  if (renommageEnCours) return;
   const cont = el("games-list");
   cont.textContent = "";
   if (!dernierEtat) return;
@@ -86,7 +149,7 @@ function renderJeux() {
 
     const tag = document.createElement("span");
     tag.className = "store-tag";
-    tag.textContent = j.store;
+    tag.textContent = j.store === "perso" ? "Perso" : j.store;
     titleLine.appendChild(tag);
 
     if (!estInst) {
@@ -114,7 +177,7 @@ function renderJeux() {
 
     const meta = document.createElement("div");
     meta.className = "game-meta";
-    const morceaux = [`ID ${j.store_id}`, `Temps : ${formaterMinutes(j.playtime_total_minutes)}`];
+    const morceaux = [j.store === "perso" ? j.install_dir : `ID ${j.store_id}`, `Temps : ${formaterMinutes(j.playtime_total_minutes)}`];
     if (j.playing_now) morceaux.push("En cours");
     meta.textContent = morceaux.join(" · ");
 
@@ -152,6 +215,14 @@ function renderJeux() {
       });
       actions.appendChild(b);
     }
+    if (j.store === "perso") {
+      const r = document.createElement("button");
+      r.type = "button";
+      r.className = "btn btn-sec btn-sm";
+      r.textContent = "Renommer";
+      r.addEventListener("click", () => renommerJeu(j, title));
+      actions.prepend(r);
+    }
 
     row.appendChild(main);
     row.appendChild(actions);
@@ -184,7 +255,8 @@ function renderEtat(data) {
     ((data.counts && data.counts.xbox) || 0) +
     ((data.counts && data.counts.ubisoft) || 0) +
     ((data.counts && data.counts.ea) || 0) +
-    ((data.counts && data.counts.playnite) || 0);
+    ((data.counts && data.counts.playnite) || 0) +
+    ((data.counts && data.counts.perso) || 0);
   if (el("count-autres")) {
     el("count-autres").textContent = String(autres);
   }
@@ -242,6 +314,7 @@ function renderEtat(data) {
   if (data.config) {
     el("pwd-status").textContent = data.config.has_password ? "enregistré" : "non défini";
     renderAuthState(data.config);
+    renderDossiers(data.config);
   }
 
   renderJeux();
@@ -340,6 +413,23 @@ el("btn-ping").addEventListener("click", async () => {
     afficherToast(`Connecté à ${res.site_name} en tant que ${res.display_name} (${res.backlog_count} jeux au backlog).`, "ok");
   } else {
     afficherToast(res.error || "Connexion impossible.", "err");
+  }
+});
+
+el("btn-dossier-ajouter").addEventListener("click", async () => {
+  const b = el("btn-dossier-ajouter");
+  b.disabled = true;
+  try {
+    const res = await apiPost("/api/dossiers/ajouter", {});
+    if (res.ok) {
+      renderEtat(res);
+      const n = (res.counts && res.counts.perso) || 0;
+      afficherToast(`Dossier ajouté : ${n} jeu${n > 1 ? "x" : ""} perso détecté${n > 1 ? "s" : ""}.`, "ok");
+    } else if (res.error !== "Aucun dossier choisi.") {
+      afficherToast(res.error || "Erreur.", "err");
+    }
+  } finally {
+    b.disabled = false;
   }
 });
 

@@ -202,6 +202,13 @@ def main() -> int:
         )
         fenetre_ref["window"] = window
 
+        def choisir_dossier_natif() -> str:
+            mode = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or webview.FOLDER_DIALOG
+            choix = window.create_file_dialog(mode)
+            return str(choix[0]) if choix else ""
+
+        etat.choisir_dossier = choisir_dossier_natif
+
         def on_closing():
             if quitter_demande.is_set():
                 return True

@@ -784,3 +784,72 @@ code {
 .aide-card[hidden] {
   display: none;
 }
+
+/* Dossiers de jeux perso */
+.dossiers-box {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+}
+
+.dossiers-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dossiers-titre {
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.dossiers-aide {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.dossiers-aide[hidden] {
+  display: none;
+}
+
+.dossiers-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.dossiers-liste:not(:empty) {
+  margin-top: 8px;
+}
+
+.dossiers-liste li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dossier-chemin {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.rename-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: inherit;
+}

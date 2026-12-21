@@ -572,6 +572,87 @@ def _normaliser_titre_dedup(titre: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
 
 
+MOTS_PARASITES_DOSSIER = re.compile(
+    r"\b(v\d+(\.\d+)*[a-z]?|build\s*\d+|gog|steam|epic|repack|fitgirl|dodi|codex|plaza|skidrow|empress|"
+    r"tenoke|rune|elamigos|portable|multi\d*|x64|x86|win(64|32)?|setup|update\s*\d*|goty|deluxe edition)\b",
+    re.I,
+)
+
+
+def nettoyer_nom_dossier(nom: str) -> str:
+    """« Valor.Mortis.v1.2-GOG [FitGirl] » -> « Valor Mortis »."""
+    s = re.sub(r"[\[(].*?[\])]", " ", str(nom or ""))
+    s = re.sub(r"(?<![a-z])v\d+(\.\d+)+[a-z]?", " ", s, flags=re.I)  # v1.2.3 avant de toucher aux points
+    s = re.sub(r"\b(?:[A-Za-z]\.){2,}[A-Za-z]?\.?", lambda m: m.group(0).replace(".", ""), s)  # S.T.A.L.K.E.R.
+    s = re.sub(r"[._]+", " ", s)
+    s = re.sub(r"\s+-\s*|-(?=\S*$)", " ", s)
+    s = MOTS_PARASITES_DOSSIER.sub(" ", s)
+    s = re.sub(r"\s+", " ", s).strip(" -")
+    return s or str(nom or "").strip()
+
+
+def _contient_exe(dossier: Path, profondeur: int = 3) -> bool:
+    """Vrai s'il y a un .exe (hors installeurs/outils) à `profondeur` niveaux au plus."""
+    base = len(dossier.parts)
+    try:
+        for racine, sous, fichiers in os.walk(dossier):
+            if len(Path(racine).parts) - base >= profondeur:
+                sous[:] = []
+            for f in fichiers:
+                bas = f.lower()
+                if bas.endswith(".exe") and not bas.startswith(("unins", "setup", "vc_redist", "dxsetup", "crashhandler")):
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def _jeu_perso(dossier: Path, noms_perso: dict) -> dict:
+    # Clé tirée du nom nettoyé : deux copies du même jeu partagent la clé (et le renommage).
+    nom = nettoyer_nom_dossier(dossier.name)
+    ident = re.sub(r"[^a-z0-9]+", "-", _normaliser_titre_dedup(nom)).strip("-")[:32]
+    if not ident:
+        import hashlib
+        ident = hashlib.sha1(str(dossier).lower().encode("utf-8")).hexdigest()[:12]
+    cle = f"perso:{ident}"
+    return {
+        "key": cle,
+        "store": "perso",
+        "store_id": ident,
+        "steam_appid": 0,
+        "title": str(noms_perso.get(cle) or "").strip() or nom,
+        "install_dir": str(dossier),
+        "size_bytes": 0,
+        "last_updated": 0,
+        "playtime_minutes": 0,
+        "last_played": 0,
+        "installed": True,
+    }
+
+
+def scanner_dossiers_perso(dossiers: list[str] | None, noms_perso: dict | None = None) -> list[dict]:
+    """Dossiers ajoutés par l'utilisateur : chaque sous-dossier qui contient un .exe = un jeu.
+
+    Si le dossier choisi contient lui-même un .exe à sa racine, c'est un jeu à lui seul."""
+    jeux = []
+    noms_perso = noms_perso or {}
+    for brut in dossiers or []:
+        d = Path(str(brut))
+        if not d.is_dir():
+            continue
+        try:
+            if any(f.suffix.lower() == ".exe" for f in d.iterdir() if f.is_file()):
+                jeux.append(_jeu_perso(d, noms_perso))
+                continue
+            sous = sorted((x for x in d.iterdir() if x.is_dir()), key=lambda x: x.name.lower())
+        except OSError:
+            continue
+        for s in sous:
+            if _contient_exe(s):
+                jeux.append(_jeu_perso(s, noms_perso))
+    return jeux
+
+
 def _dossiers_xbox_defaut() -> list[Path]:
     dossiers = []
     if os.name == "nt":
@@ -739,11 +820,14 @@ def _fusionner_doublon(cible: dict, source: dict) -> None:
     cible["installed"] = bool(cible.get("installed", True) or source.get("installed", True))
     if not cible.get("install_dir") and source.get("install_dir"):
         cible["install_dir"] = source["install_dir"]
+    elif source.get("install_dir") and source["install_dir"] != cible.get("install_dir"):
+        # Deux copies du même jeu (ex. boutique + dossier perso) : les deux comptent pour la détection.
+        cible.setdefault("extra_dirs", []).append(source["install_dir"])
     if str(cible.get("title") or "").startswith("Steam #") and not str(source.get("title") or "").startswith("Steam #"):
         cible["title"] = source["title"]
 
 
-def scanner_tout(include_uninstalled: bool = False) -> dict:
+def scanner_tout(include_uninstalled: bool = False, dossiers_perso: list[str] | None = None, noms_perso: dict | None = None) -> dict:
     """Lance tous les scanners (7 boutiques), fusionne les doublons et renvoie compteurs."""
     bruts = []
     bruts.extend(scanner_steam(include_uninstalled=include_uninstalled))
@@ -755,6 +839,7 @@ def scanner_tout(include_uninstalled: bool = False) -> dict:
     bruts.extend(scanner_ubisoft())
     bruts.extend(scanner_ea())
     bruts.extend(scanner_playnite(include_uninstalled=include_uninstalled))
+    bruts.extend(scanner_dossiers_perso(dossiers_perso, noms_perso))
 
     # Fusion intelligente par clé boutique puis par titre normalisé
     jeux = []
@@ -778,7 +863,7 @@ def scanner_tout(include_uninstalled: bool = False) -> dict:
             par_titre[t_norm] = j
 
     jeux.sort(key=lambda j: (0 if j.get("installed", True) else 1, str(j.get("title") or "").lower()))
-    compteurs = {"steam": 0, "epic": 0, "gog": 0, "playnite": 0, "xbox": 0, "ubisoft": 0, "ea": 0}
+    compteurs = {"steam": 0, "epic": 0, "gog": 0, "playnite": 0, "xbox": 0, "ubisoft": 0, "ea": 0, "perso": 0}
     installed_count = 0
     uninstalled_count = 0
     for j in jeux:

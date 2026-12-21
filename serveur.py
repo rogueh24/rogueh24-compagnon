@@ -69,6 +69,22 @@ TYPES = {
 }
 
 
+def choisir_dossier_tk() -> str:
+    """Sélecteur de dossier de secours (lancement depuis les sources, sans fenêtre native)."""
+    try:
+        import tkinter
+        from tkinter import filedialog
+    except ImportError:
+        return ""
+    racine = tkinter.Tk()
+    racine.withdraw()
+    racine.attributes("-topmost", True)
+    try:
+        return str(filedialog.askdirectory(title="Dossier de jeux") or "")
+    finally:
+        racine.destroy()
+
+
 class EtatCompagnon:
     def __init__(self):
         self.lock = threading.Lock()
@@ -77,7 +93,7 @@ class EtatCompagnon:
         self.historique = charger_historique()
         self.suiveur = SuiveurSession()
         self.jeux: list[dict] = []
-        self.compteurs: dict = {"steam": 0, "epic": 0, "gog": 0, "playnite": 0, "xbox": 0, "ubisoft": 0, "ea": 0}
+        self.compteurs: dict = {"steam": 0, "epic": 0, "gog": 0, "playnite": 0, "xbox": 0, "ubisoft": 0, "ea": 0, "perso": 0}
         self.index_tests: dict = {}
         self.last_scan: int = 0
         self.last_sync: dict | None = None
@@ -89,6 +105,8 @@ class EtatCompagnon:
         self.auth_state: str = ""
         self.auth_state_exp: float = 0.0
         self.port: int = PORT_DEFAUT
+        # Ouvre le sélecteur de dossier Windows ; remplacé par la fenêtre native dans app_desktop.
+        self.choisir_dossier = choisir_dossier_tk
 
     def demarrer_auth_navigateur(self, open_browser: bool = True) -> dict:
         with self.lock:
@@ -159,7 +177,9 @@ class EtatCompagnon:
         with self.lock:
             inclure_non_inst = bool(self.cfg.get("include_uninstalled", True))
             site_url = self.cfg.get("site_url", "https://rogueh24.fr")
-        res = scanner_tout(include_uninstalled=inclure_non_inst)
+            dossiers = list(self.cfg.get("dossiers_jeux") or [])
+            noms = dict(self.cfg.get("noms_perso") or {})
+        res = scanner_tout(include_uninstalled=inclure_non_inst, dossiers_perso=dossiers, noms_perso=noms)
         idx = charger_index_tests(site_url, forcer=recharger_tests)
         with self.lock:
             self.jeux = res["games"]
@@ -318,6 +338,47 @@ class EtatCompagnon:
             pub["autostart"] = autostart.est_actif()
         return pub
 
+    def ajouter_dossier_jeux(self, chemin: str | None = None) -> dict:
+        """Ajoute un dossier de jeux perso (sélecteur Windows si aucun chemin) puis rescanne."""
+        if chemin is None:
+            try:
+                chemin = self.choisir_dossier() or ""
+            except Exception:
+                chemin = ""
+        chemin = str(chemin or "").strip()
+        if not chemin:
+            return {"ok": False, "error": "Aucun dossier choisi."}
+        p = Path(chemin)
+        if not p.is_dir():
+            return {"ok": False, "error": "Ce dossier n'existe pas."}
+        with self.lock:
+            dossiers = list(self.cfg.get("dossiers_jeux") or [])
+            if str(p).lower() not in (d.lower() for d in dossiers):
+                dossiers.append(str(p))
+            self.cfg = sauvegarder_config({**self.cfg, "dossiers_jeux": dossiers})
+        return self.scanner(recharger_tests=False)
+
+    def retirer_dossier_jeux(self, chemin: str) -> dict:
+        with self.lock:
+            dossiers = [d for d in (self.cfg.get("dossiers_jeux") or []) if d.lower() != str(chemin or "").lower()]
+            self.cfg = sauvegarder_config({**self.cfg, "dossiers_jeux": dossiers})
+        return self.scanner(recharger_tests=False)
+
+    def renommer_jeu_perso(self, cle: str, titre: str) -> dict:
+        """Renomme un jeu des dossiers perso ; un titre vide remet le nom du dossier nettoyé."""
+        cle = str(cle or "")
+        if not cle.startswith("perso:"):
+            return {"ok": False, "error": "Seuls les jeux des dossiers perso se renomment."}
+        with self.lock:
+            noms = dict(self.cfg.get("noms_perso") or {})
+            titre = str(titre or "").strip()[:120]
+            if titre:
+                noms[cle] = titre
+            else:
+                noms.pop(cle, None)
+            self.cfg = sauvegarder_config({**self.cfg, "noms_perso": noms})
+        return self.scanner(recharger_tests=False)
+
     def synchroniser(self, game_key: str = "", status: str = "") -> dict:
         with self.lock:
             cfg = dict(self.cfg)
@@ -459,6 +520,12 @@ def creer_handler(etat: EtatCompagnon, port: int):
             if chemin == "/api/sync":
                 res = etat.synchroniser(str(body.get("game_key") or ""), str(body.get("status") or ""))
                 return self._envoyer_json(200, res)
+            if chemin == "/api/dossiers/ajouter":
+                return self._envoyer_json(200, etat.ajouter_dossier_jeux())
+            if chemin == "/api/dossiers/retirer":
+                return self._envoyer_json(200, etat.retirer_dossier_jeux(str(body.get("path") or "")))
+            if chemin == "/api/jeux/renommer":
+                return self._envoyer_json(200, etat.renommer_jeu_perso(str(body.get("key") or ""), str(body.get("title") or "")))
             if chemin == "/api/obs/tester":
                 with etat.lock:
                     cfg = dict(etat.cfg)

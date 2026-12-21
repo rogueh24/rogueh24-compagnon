@@ -88,6 +88,7 @@
               <option value="ubisoft">Ubisoft Connect</option>
               <option value="ea">EA App</option>
               <option value="playnite">Playnite</option>
+              <option value="perso">Dossiers perso</option>
             </select>
             <label class="check-inline">
               <input id="filter-tested" type="checkbox">
@@ -140,6 +141,14 @@
             <input id="cfg-autostart" type="checkbox">
             <span>Lancer au démarrage de Windows</span>
           </label>
+          <div class="dossiers-box">
+            <div class="dossiers-head">
+              <span class="dossiers-titre">Dossiers de jeux</span>
+              <button type="button" id="btn-dossier-ajouter" class="btn btn-sec btn-sm">Ajouter un dossier</button>
+            </div>
+            <p class="dossiers-aide" id="dossiers-aide">Pour les jeux installés hors boutique (ex. <code>C:\Games</code>) : chaque sous-dossier devient un jeu.</p>
+            <ul id="dossiers-liste" class="dossiers-liste"></ul>
+          </div>
           <div id="obs-bloc" hidden>
             <hr class="sep">
             <label class="check-row">

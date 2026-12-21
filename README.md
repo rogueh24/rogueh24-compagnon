@@ -20,6 +20,7 @@ Application Windows autonome pour relier votre bibliothèque de jeux PC à votre
   - **Ubisoft Connect** : registre `HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\*`.
   - **EA App / Origin** : registre `HKLM\SOFTWARE\WOW6432Node\Electronic Arts\*` et `EA Games\*`.
   - **Playnite** : `%APPDATA%\Playnite\library\games` ou `%LOCALAPPDATA%\Playnite\library\games`.
+- **Dossiers de jeux perso** : pour les jeux installés hors boutique (ex. `C:\Games`), ajoutez le dossier dans Réglages → « Dossiers de jeux ». Chaque sous-dossier qui contient un `.exe` devient un jeu « Perso » (nom nettoyé, renommable), suivi comme les autres (jeu en cours, temps, backlog). Rien ne change si vous n'ajoutez aucun dossier.
 - **Historique des sessions** : conserve localement les 200 dernières sessions jouées (`history.json`) avec cumul des 7 derniers jours.
 - **Vérification de mise à jour** : interroge silencieusement la dernière release GitHub publique (cache 1 h) et affiche un bandeau discret si une version plus récente est disponible.
 - **Détection du jeu en cours** : surveille les processus Windows (`ctypes` `kernel32`, zéro dépendance) et suit la durée de session.

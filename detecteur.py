@@ -86,12 +86,13 @@ def identifier_jeu_actif(chemins_exe: list[str], jeux: list[dict]) -> dict | Non
     """Associe les processus actifs au jeu installé dont le dossier est le préfixe le plus long."""
     bases = []
     for j in jeux:
-        d = str(j.get("install_dir") or "").strip()
-        if not d:
-            continue
-        norm = _normaliser_chemin(d)
-        if len(norm) >= 4:
-            bases.append((norm + "\\", j))
+        for d in [j.get("install_dir"), *(j.get("extra_dirs") or [])]:
+            d = str(d or "").strip()
+            if not d:
+                continue
+            norm = _normaliser_chemin(d)
+            if len(norm) >= 4:
+                bases.append((norm + "\\", j))
     if not bases:
         return None
     bases.sort(key=lambda item: len(item[0]), reverse=True)

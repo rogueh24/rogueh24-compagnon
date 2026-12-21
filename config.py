@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-APP_VERSION = "0.6.1"
+APP_VERSION = "0.7.0"
 MAX_HISTORIQUE = 200
 
 DEFAUT_CONFIG = {
@@ -18,7 +18,19 @@ DEFAUT_CONFIG = {
     "obs_bridge": False,
     "obs_dock_url": "http://127.0.0.1:8771",
     "scan_interval_sec": 5,
+    "dossiers_jeux": [],
+    "noms_perso": {},
 }
+
+
+def _propres_dossiers(v) -> list[str]:
+    return [str(x).strip() for x in v if isinstance(x, str) and str(x).strip()][:20] if isinstance(v, list) else []
+
+
+def _propres_noms(v) -> dict:
+    if not isinstance(v, dict):
+        return {}
+    return {str(k): str(n).strip()[:120] for k, n in v.items() if str(k).startswith("perso:") and str(n).strip()}
 
 
 def dossier_donnees() -> Path:
@@ -72,6 +84,8 @@ def charger_config(chemin: Path | None = None) -> dict:
     cfg["app_password"] = str(cfg.get("app_password") or "")
     cfg["auth_token"] = str(cfg.get("auth_token") or "").strip()
     cfg["auth_user"] = str(cfg.get("auth_user") or "").strip()
+    cfg["dossiers_jeux"] = _propres_dossiers(cfg.get("dossiers_jeux"))
+    cfg["noms_perso"] = _propres_noms(cfg.get("noms_perso"))
     return cfg
 
 
@@ -89,6 +103,8 @@ def sauvegarder_config(cfg: dict, chemin: Path | None = None) -> dict:
     propre["auto_sync"] = bool(propre["auto_sync"])
     propre["include_uninstalled"] = bool(propre["include_uninstalled"])
     propre["obs_bridge"] = bool(propre["obs_bridge"])
+    propre["dossiers_jeux"] = _propres_dossiers(propre["dossiers_jeux"])
+    propre["noms_perso"] = _propres_noms(propre["noms_perso"])
     try:
         propre["scan_interval_sec"] = max(2, min(60, int(propre["scan_interval_sec"])))
     except (TypeError, ValueError):
@@ -113,6 +129,7 @@ def config_publique(cfg: dict) -> dict:
         "obs_bridge": bool(cfg.get("obs_bridge", False)),
         "obs_dock_url": cfg.get("obs_dock_url", DEFAUT_CONFIG["obs_dock_url"]),
         "scan_interval_sec": int(cfg.get("scan_interval_sec", 5)),
+        "dossiers_jeux": list(cfg.get("dossiers_jeux") or []),
     }
 
 
