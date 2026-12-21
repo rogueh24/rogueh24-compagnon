@@ -3,9 +3,11 @@
 Lecture seule : ne modifie aucun fichier de jeu ni de launcher.
 Exécutable directement : `python -X utf8 scanner.py`.
 """
+import base64
 import json
 import os
 import re
+import sqlite3
 import string
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -212,8 +214,8 @@ def lire_temps_steam_local(steam_dir: Path) -> dict[str, dict]:
     return stats
 
 
-def scanner_steam(steam_dir: Path | None = None) -> list[dict]:
-    """Détecte tous les jeux Steam installés."""
+def scanner_steam(steam_dir: Path | None = None, include_uninstalled: bool = False) -> list[dict]:
+    """Détecte tous les jeux Steam installés (et, en option, ceux joués non installés)."""
     racine = steam_dir or _trouver_dossier_steam()
     if racine is None:
         return []
@@ -272,51 +274,135 @@ def scanner_steam(steam_dir: Path | None = None) -> list[dict]:
                 "last_updated": maj,
                 "playtime_minutes": int(st.get("playtime_minutes", 0)),
                 "last_played": int(st.get("last_played", 0)),
+                "installed": True,
+            })
+
+    if include_uninstalled:
+        for appid, st in sorted(temps_locaux.items()):
+            if appid in vus or appid in STEAM_OUTILS_IDS:
+                continue
+            pt = int(st.get("playtime_minutes", 0))
+            if pt <= 0:
+                continue
+            vus.add(appid)
+            jeux.append({
+                "key": f"steam:{appid}",
+                "store": "steam",
+                "store_id": appid,
+                "steam_appid": int(appid) if appid.isdigit() else 0,
+                "title": f"Steam #{appid}",
+                "install_dir": "",
+                "size_bytes": 0,
+                "last_updated": 0,
+                "playtime_minutes": pt,
+                "last_played": int(st.get("last_played", 0)),
+                "installed": False,
             })
     return jeux
 
 
-def scanner_epic(manifests_dir: Path | None = None) -> list[dict]:
-    """Détecte les jeux Epic Games installés depuis les fichiers .item."""
-    dossier = manifests_dir or Path(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests")
-    if not dossier.is_dir():
+def _lire_epic_catcache(catcache_path: Path) -> list[dict]:
+    """Lit les jeux possédés depuis le cache Epic catcache.bin (JSON encodé base64)."""
+    if not catcache_path.is_file():
         return []
+    try:
+        brut = catcache_path.read_text(encoding="utf-8", errors="ignore").strip()
+        if not brut:
+            return []
+        if brut.startswith(("[", "{")):
+            decoded = json.loads(brut)
+        else:
+            decoded = json.loads(base64.b64decode(brut).decode("utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return []
+    if isinstance(decoded, list):
+        return [x for x in decoded if isinstance(x, dict)]
+    if isinstance(decoded, dict):
+        return [x for x in decoded.values() if isinstance(x, dict)]
+    return []
+
+
+def scanner_epic(
+    manifests_dir: Path | None = None,
+    include_uninstalled: bool = False,
+    catcache_path: Path | None = None,
+) -> list[dict]:
+    """Détecte les jeux Epic Games installés (.item) et, en option, la bibliothèque (catcache.bin)."""
+    dossier = manifests_dir or Path(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests")
     jeux = []
     vus = set()
-    for item in sorted(dossier.glob("*.item")):
-        try:
-            d = json.loads(item.read_text(encoding="utf-8", errors="replace"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(d, dict):
-            continue
-        if d.get("bIsIncompleteInstall"):
-            continue
-        app_name = str(d.get("AppName") or "").strip()
-        main_app = str(d.get("MainGameAppName") or app_name).strip()
-        if not app_name or main_app != app_name or app_name in vus:
-            continue
-        titre = str(d.get("DisplayName") or "").strip()
-        install = str(d.get("InstallLocation") or "").strip()
-        if not titre or not install:
-            continue
-        vus.add(app_name)
-        try:
-            taille = int(d.get("InstallSize") or 0)
-        except (TypeError, ValueError):
-            taille = 0
-        jeux.append({
-            "key": f"epic:{app_name}",
-            "store": "epic",
-            "store_id": app_name[:32],
-            "steam_appid": 0,
-            "title": titre,
-            "install_dir": install,
-            "size_bytes": taille,
-            "last_updated": 0,
-            "playtime_minutes": 0,
-            "last_played": 0,
-        })
+    if dossier.is_dir():
+        for item in sorted(dossier.glob("*.item")):
+            try:
+                d = json.loads(item.read_text(encoding="utf-8", errors="replace"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(d, dict):
+                continue
+            if d.get("bIsIncompleteInstall"):
+                continue
+            app_name = str(d.get("AppName") or "").strip()
+            main_app = str(d.get("MainGameAppName") or app_name).strip()
+            if not app_name or main_app != app_name or app_name in vus:
+                continue
+            titre = str(d.get("DisplayName") or "").strip()
+            install = str(d.get("InstallLocation") or "").strip()
+            if not titre or not install:
+                continue
+            vus.add(app_name)
+            try:
+                taille = int(d.get("InstallSize") or 0)
+            except (TypeError, ValueError):
+                taille = 0
+            jeux.append({
+                "key": f"epic:{app_name}",
+                "store": "epic",
+                "store_id": app_name[:32],
+                "steam_appid": 0,
+                "title": titre,
+                "install_dir": install,
+                "size_bytes": taille,
+                "last_updated": 0,
+                "playtime_minutes": 0,
+                "last_played": 0,
+                "installed": True,
+            })
+
+    if include_uninstalled:
+        cache_file = catcache_path or Path(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Catalog\catcache.bin")
+        vus_titres_epic = {_normaliser_titre_dedup(j["title"]) for j in jeux if j.get("title")}
+        for item in _lire_epic_catcache(cache_file):
+            if item.get("mainGameItem"):
+                continue
+            cats = item.get("categories") or []
+            cat_paths = {str(c.get("path") or "").lower() for c in cats if isinstance(c, dict)}
+            if any(p in cat_paths for p in ("engines", "dlc", "plugins", "assets")):
+                continue
+            if cat_paths and "games" not in cat_paths:
+                continue
+            titre = str(item.get("title") or "").strip()
+            iid = str(item.get("id") or "").strip()
+            if not titre or not iid or iid in vus:
+                continue
+            t_norm = _normaliser_titre_dedup(titre)
+            if t_norm and t_norm in vus_titres_epic:
+                continue
+            vus.add(iid)
+            if t_norm:
+                vus_titres_epic.add(t_norm)
+            jeux.append({
+                "key": f"epic:{iid[:32]}",
+                "store": "epic",
+                "store_id": iid[:32],
+                "steam_appid": 0,
+                "title": titre,
+                "install_dir": "",
+                "size_bytes": 0,
+                "last_updated": 0,
+                "playtime_minutes": 0,
+                "last_played": 0,
+                "installed": False,
+            })
     return jeux
 
 
@@ -361,14 +447,70 @@ def scanner_gog() -> list[dict]:
                         "last_updated": 0,
                         "playtime_minutes": 0,
                         "last_played": 0,
+                        "installed": True,
                     })
         except OSError:
             continue
     return jeux
 
 
-def scanner_playnite(dossiers: list[Path] | None = None) -> list[dict]:
-    """Détecte les jeux installés depuis une bibliothèque Playnite locale."""
+def scanner_gog_galaxy(db_path: Path | None = None) -> list[dict]:
+    """Lit la bibliothèque GOG Galaxy 2.0 (titres + temps de jeu) en lecture seule SQLite."""
+    p = db_path or Path(r"C:\ProgramData\GOG.com\Galaxy\storage\galaxy-2.0.db")
+    if not p.is_file():
+        return []
+    jeux = []
+    conn = None
+    try:
+        uri = f"file:{p.as_posix()}?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=3.0)
+        cur = conn.cursor()
+        tables = {row[0] for row in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        if "LimitedDetails" not in tables:
+            return []
+        temps_map: dict[str, int] = {}
+        if "GameTimes" in tables:
+            for rk, mins in cur.execute("SELECT releaseKey, timeInMinutes FROM GameTimes WHERE releaseKey LIKE 'gog_%'"):
+                try:
+                    t = max(0, int(mins or 0))
+                except (TypeError, ValueError):
+                    t = 0
+                if rk and t > temps_map.get(rk, 0):
+                    temps_map[str(rk)] = t
+        vus = set()
+        for rk, titre in cur.execute("SELECT releaseKey, title FROM LimitedDetails WHERE releaseKey LIKE 'gog_%'"):
+            rk_s = str(rk or "").strip()
+            gid = rk_s[4:] if rk_s.startswith("gog_") else rk_s
+            nom = str(titre or "").strip()
+            if not gid or not nom or gid in vus:
+                continue
+            vus.add(gid)
+            jeux.append({
+                "key": f"gog:{gid[:32]}",
+                "store": "gog",
+                "store_id": gid[:32],
+                "steam_appid": 0,
+                "title": nom,
+                "install_dir": "",
+                "size_bytes": 0,
+                "last_updated": 0,
+                "playtime_minutes": int(temps_map.get(rk_s, 0)),
+                "last_played": 0,
+                "installed": False,
+            })
+    except sqlite3.Error:
+        return []
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+    return jeux
+
+
+def scanner_playnite(dossiers: list[Path] | None = None, include_uninstalled: bool = False) -> list[dict]:
+    """Détecte les jeux depuis une bibliothèque Playnite locale (installés ou bibliothèque entière)."""
     candidats = dossiers
     if candidats is None:
         candidats = []
@@ -386,7 +528,10 @@ def scanner_playnite(dossiers: list[Path] | None = None) -> list[dict]:
                 data = json.loads(f.read_text(encoding="utf-8", errors="replace"))
             except (OSError, ValueError):
                 continue
-            if not isinstance(data, dict) or not data.get("IsInstalled"):
+            if not isinstance(data, dict):
+                continue
+            est_installe = bool(data.get("IsInstalled"))
+            if not est_installe and not include_uninstalled:
                 continue
             titre = str(data.get("Name") or "").strip()
             gid = str(data.get("GameId") or data.get("Id") or f.stem).strip()
@@ -409,6 +554,7 @@ def scanner_playnite(dossiers: list[Path] | None = None) -> list[dict]:
                 "last_updated": 0,
                 "playtime_minutes": playtime_sec // 60,
                 "last_played": 0,
+                "installed": est_installe,
             })
     return jeux
 
@@ -481,6 +627,7 @@ def scanner_xbox(dossiers: list[Path] | None = None) -> list[dict]:
                 "last_updated": 0,
                 "playtime_minutes": 0,
                 "last_played": 0,
+                "installed": True,
             })
     return jeux
 
@@ -518,6 +665,7 @@ def scanner_ubisoft() -> list[dict]:
                     "last_updated": 0,
                     "playtime_minutes": 0,
                     "last_played": 0,
+                    "installed": True,
                 })
     except OSError:
         pass
@@ -570,40 +718,76 @@ def scanner_ea() -> list[dict]:
                         "last_updated": 0,
                         "playtime_minutes": 0,
                         "last_played": 0,
+                        "installed": True,
                     })
         except OSError:
             continue
     return jeux
 
 
-def scanner_tout() -> dict:
-    """Lance tous les scanners (7 boutiques), déduplique par titre et renvoie compteurs."""
+def _fusionner_doublon(cible: dict, source: dict) -> None:
+    """Fusionne les métadonnées utiles (temps de jeu, dernier lancement, statut installé)."""
+    cible["playtime_minutes"] = max(int(cible.get("playtime_minutes", 0)), int(source.get("playtime_minutes", 0)))
+    cible["last_played"] = max(int(cible.get("last_played", 0)), int(source.get("last_played", 0)))
+    cible["installed"] = bool(cible.get("installed", True) or source.get("installed", True))
+    if not cible.get("install_dir") and source.get("install_dir"):
+        cible["install_dir"] = source["install_dir"]
+    if str(cible.get("title") or "").startswith("Steam #") and not str(source.get("title") or "").startswith("Steam #"):
+        cible["title"] = source["title"]
+
+
+def scanner_tout(include_uninstalled: bool = False) -> dict:
+    """Lance tous les scanners (7 boutiques), fusionne les doublons et renvoie compteurs."""
     bruts = []
-    bruts.extend(scanner_steam())
-    bruts.extend(scanner_epic())
+    bruts.extend(scanner_steam(include_uninstalled=include_uninstalled))
+    bruts.extend(scanner_epic(include_uninstalled=include_uninstalled))
     bruts.extend(scanner_gog())
+    if include_uninstalled:
+        bruts.extend(scanner_gog_galaxy())
     bruts.extend(scanner_xbox())
     bruts.extend(scanner_ubisoft())
     bruts.extend(scanner_ea())
-    bruts.extend(scanner_playnite())
+    bruts.extend(scanner_playnite(include_uninstalled=include_uninstalled))
 
-    # Déduplication par titre normalisé (la boutique la plus informative gagne : ordre ci-dessus)
+    # Fusion intelligente par clé boutique puis par titre normalisé
     jeux = []
-    vus_titres = set()
+    par_cle: dict[tuple[str, str], dict] = {}
+    par_titre: dict[str, dict] = {}
     for j in bruts:
+        j.setdefault("installed", True)
+        cle_b = (str(j.get("store") or ""), str(j.get("store_id") or ""))
         t_norm = _normaliser_titre_dedup(j.get("title", ""))
-        if t_norm and t_norm in vus_titres:
+        est_placeholder = str(j.get("title") or "").startswith("Steam #")
+        existant = par_cle.get(cle_b) if cle_b[1] else None
+        if existant is None and t_norm and not est_placeholder:
+            existant = par_titre.get(t_norm)
+        if existant is not None:
+            _fusionner_doublon(existant, j)
             continue
-        if t_norm:
-            vus_titres.add(t_norm)
         jeux.append(j)
+        if cle_b[1]:
+            par_cle[cle_b] = j
+        if t_norm and not est_placeholder:
+            par_titre[t_norm] = j
 
-    jeux.sort(key=lambda j: j["title"].lower())
+    jeux.sort(key=lambda j: (0 if j.get("installed", True) else 1, str(j.get("title") or "").lower()))
     compteurs = {"steam": 0, "epic": 0, "gog": 0, "playnite": 0, "xbox": 0, "ubisoft": 0, "ea": 0}
+    installed_count = 0
+    uninstalled_count = 0
     for j in jeux:
+        if j.get("installed", True):
+            installed_count += 1
+        else:
+            uninstalled_count += 1
         if j["store"] in compteurs:
             compteurs[j["store"]] += 1
-    return {"games": jeux, "counts": compteurs, "total": len(jeux)}
+    return {
+        "games": jeux,
+        "counts": compteurs,
+        "total": len(jeux),
+        "installed_count": installed_count,
+        "uninstalled_count": uninstalled_count,
+    }
 
 
 if __name__ == "__main__":

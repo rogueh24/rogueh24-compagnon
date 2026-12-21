@@ -12,7 +12,7 @@
       <div class="brand">
         <span class="badge-logo">R24</span>
         <div>
-          <h1>Compagnon PC <span class="ver" id="app-ver">v0.5.0</span></h1>
+          <h1>Compagnon PC <span class="ver" id="app-ver">v0.6.0</span></h1>
           <p class="subtitle">Steam, Epic, GOG, Playnite, Xbox, Ubisoft &amp; EA ↔ Backlog rogueh24.fr</p>
         </div>
       </div>
@@ -71,9 +71,14 @@
     <main class="layout">
       <section class="panel panel-games">
         <div class="panel-head">
-          <h2>Jeux installés</h2>
+          <h2>Bibliothèque PC</h2>
           <div class="filters">
             <input id="search" type="search" placeholder="Filtrer par titre…" aria-label="Filtrer les jeux">
+            <select id="filter-install" aria-label="Filtrer par installation">
+              <option value="all">Tous</option>
+              <option value="installed">Installés</option>
+              <option value="uninstalled">Non installés</option>
+            </select>
             <select id="filter-store" aria-label="Filtrer par boutique">
               <option value="all">Toutes boutiques</option>
               <option value="steam">Steam</option>
@@ -123,6 +128,10 @@
               </label>
             </div>
           </details>
+          <label class="check-row">
+            <input id="cfg-include-uninstalled" type="checkbox">
+            <span>Inclure les jeux non installés</span>
+          </label>
           <label class="check-row">
             <input id="cfg-auto-sync" type="checkbox">
             <span>Synchro auto en fin de session</span>

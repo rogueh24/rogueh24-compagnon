@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.6.0"
 MAX_HISTORIQUE = 200
 
 DEFAUT_CONFIG = {
@@ -14,6 +14,7 @@ DEFAUT_CONFIG = {
     "auth_token": "",
     "auth_user": "",
     "auto_sync": False,
+    "include_uninstalled": True,
     "obs_bridge": False,
     "obs_dock_url": "http://127.0.0.1:8771",
     "scan_interval_sec": 5,
@@ -65,6 +66,7 @@ def charger_config(chemin: Path | None = None) -> dict:
         interval = 5
     cfg["scan_interval_sec"] = max(2, min(60, interval))
     cfg["auto_sync"] = bool(cfg.get("auto_sync", False))
+    cfg["include_uninstalled"] = bool(cfg.get("include_uninstalled", True))
     cfg["obs_bridge"] = bool(cfg.get("obs_bridge", False))
     cfg["username"] = str(cfg.get("username") or "").strip()
     cfg["app_password"] = str(cfg.get("app_password") or "")
@@ -85,6 +87,7 @@ def sauvegarder_config(cfg: dict, chemin: Path | None = None) -> dict:
     propre["auth_token"] = str(propre["auth_token"] or "").strip()
     propre["auth_user"] = str(propre["auth_user"] or "").strip()
     propre["auto_sync"] = bool(propre["auto_sync"])
+    propre["include_uninstalled"] = bool(propre["include_uninstalled"])
     propre["obs_bridge"] = bool(propre["obs_bridge"])
     try:
         propre["scan_interval_sec"] = max(2, min(60, int(propre["scan_interval_sec"])))
@@ -106,6 +109,7 @@ def config_publique(cfg: dict) -> dict:
         "has_token": bool(cfg.get("auth_token")),
         "auth_user": str(cfg.get("auth_user") or ""),
         "auto_sync": bool(cfg.get("auto_sync", False)),
+        "include_uninstalled": bool(cfg.get("include_uninstalled", True)),
         "obs_bridge": bool(cfg.get("obs_bridge", False)),
         "obs_dock_url": cfg.get("obs_dock_url", DEFAUT_CONFIG["obs_dock_url"]),
         "scan_interval_sec": int(cfg.get("scan_interval_sec", 5)),

@@ -155,8 +155,11 @@ class EtatCompagnon:
         return resultat
 
     def scanner(self, recharger_tests: bool = False) -> dict:
-        res = scanner_tout()
-        idx = charger_index_tests(self.cfg.get("site_url", "https://rogueh24.fr"), forcer=recharger_tests)
+        with self.lock:
+            inclure_non_inst = bool(self.cfg.get("include_uninstalled", True))
+            site_url = self.cfg.get("site_url", "https://rogueh24.fr")
+        res = scanner_tout(include_uninstalled=inclure_non_inst)
+        idx = charger_index_tests(site_url, forcer=recharger_tests)
         with self.lock:
             self.jeux = res["games"]
             self.compteurs = res["counts"]
@@ -204,6 +207,8 @@ class EtatCompagnon:
         with self.lock:
             jeux = self.enrichir_jeux()
             tests_trouves = sum(1 for j in jeux if j.get("rh24_test"))
+            installed_count = sum(1 for j in jeux if j.get("installed", True))
+            uninstalled_count = len(jeux) - installed_count
             return {
                 "ok": True,
                 "version": APP_VERSION,
@@ -211,6 +216,8 @@ class EtatCompagnon:
                 "games": jeux,
                 "counts": dict(self.compteurs),
                 "total": len(jeux),
+                "installed_count": installed_count,
+                "uninstalled_count": uninstalled_count,
                 "tests_count": len(self.index_tests),
                 "matched_tests": tests_trouves,
                 "history": resumer_historique(self.historique),
@@ -268,7 +275,8 @@ class EtatCompagnon:
             for cle in ("site_url", "username", "obs_dock_url"):
                 if cle in payload and isinstance(payload[cle], str):
                     nouvelle[cle] = payload[cle].strip()
-            for cle in ("auto_sync", "obs_bridge"):
+            ancien_inclure = bool(self.cfg.get("include_uninstalled", True))
+            for cle in ("auto_sync", "include_uninstalled", "obs_bridge"):
                 if cle in payload:
                     nouvelle[cle] = bool(payload[cle])
             if "scan_interval_sec" in payload:
@@ -278,7 +286,10 @@ class EtatCompagnon:
             elif isinstance(payload.get("app_password"), str) and payload["app_password"] != "":
                 nouvelle["app_password"] = payload["app_password"]
             self.cfg = sauvegarder_config(nouvelle)
+            doit_rescan = bool(self.cfg.get("include_uninstalled", True)) != ancien_inclure
             pub = config_publique(self.cfg)
+        if doit_rescan:
+            self.scanner(recharger_tests=False)
         if "autostart" in payload:
             res_as = autostart.definir_autostart(bool(payload["autostart"]))
             pub["autostart"] = bool(res_as.get("enabled", autostart.est_actif()))

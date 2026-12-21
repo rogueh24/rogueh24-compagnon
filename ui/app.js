@@ -2,6 +2,8 @@
 
 let dernierEtat = null;
 let configChargee = false;
+let afficherTousJeux = false;
+const LIMITE_RENDU_JEUX = 150;
 
 const el = (id) => document.getElementById(id);
 
@@ -47,10 +49,14 @@ function renderJeux() {
   if (!dernierEtat) return;
 
   const q = el("search").value.trim().toLowerCase();
+  const installMode = el("filter-install") ? el("filter-install").value : "all";
   const store = el("filter-store").value;
   const testedOnly = el("filter-tested").checked;
 
   const filtres = (dernierEtat.games || []).filter((j) => {
+    const estInst = j.installed !== false;
+    if (installMode === "installed" && !estInst) return false;
+    if (installMode === "uninstalled" && estInst) return false;
     if (store !== "all" && j.store !== store) return false;
     if (testedOnly && !j.rh24_test) return false;
     if (q && !String(j.title || "").toLowerCase().includes(q)) return false;
@@ -65,9 +71,12 @@ function renderJeux() {
     return;
   }
 
-  for (const j of filtres) {
+  const visibles = afficherTousJeux ? filtres : filtres.slice(0, LIMITE_RENDU_JEUX);
+
+  for (const j of visibles) {
+    const estInst = j.installed !== false;
     const row = document.createElement("div");
-    row.className = "game-row" + (j.playing_now ? " is-playing" : "");
+    row.className = "game-row" + (j.playing_now ? " is-playing" : "") + (!estInst ? " is-uninstalled" : "");
 
     const main = document.createElement("div");
     main.className = "game-main";
@@ -79,6 +88,13 @@ function renderJeux() {
     tag.className = "store-tag";
     tag.textContent = j.store;
     titleLine.appendChild(tag);
+
+    if (!estInst) {
+      const lib = document.createElement("span");
+      lib.className = "lib-tag";
+      lib.textContent = "Bibliothèque";
+      titleLine.appendChild(lib);
+    }
 
     const title = document.createElement("span");
     title.className = "game-title";
@@ -141,6 +157,18 @@ function renderJeux() {
     row.appendChild(actions);
     cont.appendChild(row);
   }
+
+  if (filtres.length > visibles.length) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "btn btn-sec btn-more";
+    more.textContent = `Tout afficher (${filtres.length - visibles.length} de plus)`;
+    more.addEventListener("click", () => {
+      afficherTousJeux = true;
+      renderJeux();
+    });
+    cont.appendChild(more);
+  }
 }
 
 function renderEtat(data) {
@@ -192,6 +220,9 @@ function renderEtat(data) {
   if (!configChargee && data.config) {
     el("cfg-site-url").value = data.config.site_url || "https://rogueh24.fr";
     el("cfg-username").value = data.config.username || "";
+    if (el("cfg-include-uninstalled")) {
+      el("cfg-include-uninstalled").checked = data.config.include_uninstalled !== false;
+    }
     el("cfg-auto-sync").checked = Boolean(data.config.auto_sync);
     el("cfg-autostart").checked = Boolean(data.config.autostart);
     el("cfg-obs-bridge").checked = Boolean(data.config.obs_bridge);
@@ -231,9 +262,10 @@ async function chargerEtat() {
   }
 }
 
-el("search").addEventListener("input", renderJeux);
-el("filter-store").addEventListener("change", renderJeux);
-el("filter-tested").addEventListener("change", renderJeux);
+el("search").addEventListener("input", () => { afficherTousJeux = false; renderJeux(); });
+if (el("filter-install")) el("filter-install").addEventListener("change", () => { afficherTousJeux = false; renderJeux(); });
+el("filter-store").addEventListener("change", () => { afficherTousJeux = false; renderJeux(); });
+el("filter-tested").addEventListener("change", () => { afficherTousJeux = false; renderJeux(); });
 
 el("btn-theme").addEventListener("click", () => {
   const cur = document.documentElement.getAttribute("data-theme");
@@ -275,6 +307,7 @@ el("form-config").addEventListener("submit", async (ev) => {
     site_url: el("cfg-site-url").value.trim(),
     username: el("cfg-username").value.trim(),
     app_password: el("cfg-password").value,
+    include_uninstalled: el("cfg-include-uninstalled") ? el("cfg-include-uninstalled").checked : true,
     auto_sync: el("cfg-auto-sync").checked,
     autostart: el("cfg-autostart").checked,
     obs_bridge: el("cfg-obs-bridge").checked,
@@ -285,6 +318,7 @@ el("form-config").addEventListener("submit", async (ev) => {
     el("cfg-password").value = "";
     el("pwd-status").textContent = res.config.has_password ? "enregistré" : "non défini";
     afficherToast("Réglages enregistrés en local.", "ok");
+    chargerEtat();
   } else {
     afficherToast(res.error || "Erreur d'enregistrement.", "err");
   }

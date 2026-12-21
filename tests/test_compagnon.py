@@ -411,5 +411,127 @@ class TestAutoUpdateV05(unittest.TestCase):
             self.assertFalse(dest2.exists())
 
 
+class TestBibliothequesCompletes(unittest.TestCase):
+    def test_steam_non_installe_depuis_localconfig(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            racine = Path(tmp)
+            cfg_dir = racine / "userdata" / "12345" / "config"
+            cfg_dir.mkdir(parents=True)
+            (racine / "steamapps").mkdir(parents=True)
+            (cfg_dir / "localconfig.vdf").write_text(
+                '''"UserLocalConfigStore"
+{
+    "Software"
+    {
+        "Valve"
+        {
+            "Steam"
+            {
+                "apps"
+                {
+                    "1091500" { "Playtime" "3600" "LastPlayed" "1700000100" }
+                    "228980"  { "Playtime" "999" }
+                    "570"     { "Playtime" "0" "LastPlayed" "1700000000" }
+                }
+            }
+        }
+    }
+}
+''',
+                encoding="utf-8",
+            )
+            seuls = scanner.scanner_steam(steam_dir=racine, include_uninstalled=False)
+            self.assertEqual(seuls, [])
+            tous = scanner.scanner_steam(steam_dir=racine, include_uninstalled=True)
+            self.assertEqual(len(tous), 1)
+            self.assertEqual(tous[0]["store_id"], "1091500")
+            self.assertEqual(tous[0]["playtime_minutes"], 3600)
+            self.assertFalse(tous[0]["installed"])
+
+    def test_playnite_non_installe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "g1.json").write_text(
+                json.dumps({"Id": "p1", "GameId": "gp1", "Name": "Hades", "IsInstalled": False, "Playtime": 7200}),
+                encoding="utf-8",
+            )
+            (d / "g2.json").write_text(
+                json.dumps({"Id": "p2", "GameId": "gp2", "Name": "Balatro", "IsInstalled": True, "Playtime": 1800}),
+                encoding="utf-8",
+            )
+            seuls = scanner.scanner_playnite(dossiers=[d], include_uninstalled=False)
+            self.assertEqual([g["title"] for g in seuls], ["Balatro"])
+            self.assertTrue(seuls[0]["installed"])
+            tous = scanner.scanner_playnite(dossiers=[d], include_uninstalled=True)
+            self.assertEqual(len(tous), 2)
+            hades = next(g for g in tous if g["title"] == "Hades")
+            self.assertFalse(hades["installed"])
+            self.assertEqual(hades["playtime_minutes"], 120)
+
+    def test_gog_galaxy_sqlite_et_fusion(self):
+        import sqlite3
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "galaxy-2.0.db"
+            conn = sqlite3.connect(db)
+            conn.execute("CREATE TABLE LimitedDetails (releaseKey TEXT, title TEXT)")
+            conn.execute("CREATE TABLE GameTimes (releaseKey TEXT, timeInMinutes INTEGER)")
+            conn.execute("INSERT INTO LimitedDetails VALUES ('gog_1207664643', 'The Witcher 3')")
+            conn.execute("INSERT INTO LimitedDetails VALUES ('gog_1446213994', 'Disco Elysium')")
+            conn.execute("INSERT INTO LimitedDetails VALUES ('steam_999', 'Ignored Non GOG')")
+            conn.execute("INSERT INTO GameTimes VALUES ('gog_1207664643', 4200)")
+            conn.execute("INSERT INTO GameTimes VALUES ('gog_1446213994', 900)")
+            conn.commit()
+            conn.close()
+
+            galaxy = scanner.scanner_gog_galaxy(db_path=db)
+            self.assertEqual(len(galaxy), 2)
+            self.assertEqual({g["title"]: g["playtime_minutes"] for g in galaxy}, {"The Witcher 3": 4200, "Disco Elysium": 900})
+
+            inst = [{"key": "gog:1207664643", "store": "gog", "store_id": "1207664643", "steam_appid": 0, "title": "The Witcher 3", "install_dir": "C:/Games/W3", "size_bytes": 0, "last_updated": 0, "playtime_minutes": 0, "last_played": 0, "installed": True}]
+            with patch.object(scanner, "scanner_steam", return_value=[]), \
+                 patch.object(scanner, "scanner_epic", return_value=[]), \
+                 patch.object(scanner, "scanner_gog", return_value=inst), \
+                 patch.object(scanner, "scanner_gog_galaxy", return_value=galaxy), \
+                 patch.object(scanner, "scanner_xbox", return_value=[]), \
+                 patch.object(scanner, "scanner_ubisoft", return_value=[]), \
+                 patch.object(scanner, "scanner_ea", return_value=[]), \
+                 patch.object(scanner, "scanner_playnite", return_value=[]):
+                res = scanner.scanner_tout(include_uninstalled=True)
+            self.assertEqual(res["total"], 2)
+            self.assertEqual(res["installed_count"], 1)
+            self.assertEqual(res["uninstalled_count"], 1)
+            w3 = next(g for g in res["games"] if g["title"] == "The Witcher 3")
+            self.assertTrue(w3["installed"])
+            self.assertEqual(w3["playtime_minutes"], 4200)
+
+    def test_epic_catcache_non_installe(self):
+        import base64
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mdir = Path(tmp) / "Manifests"
+            mdir.mkdir()
+            (mdir / "a.item").write_text(
+                json.dumps({"AppName": "inst1", "MainGameAppName": "inst1", "DisplayName": "Alan Wake 2", "InstallLocation": "C:/Epic/AW2"}),
+                encoding="utf-8",
+            )
+            cat = [
+                {"id": "inst1", "title": "Alan Wake 2", "categories": [{"path": "games"}]},
+                {"id": "lib2", "title": "Control", "categories": [{"path": "games"}]},
+                {"id": "dlc1", "title": "Control DLC", "mainGameItem": {"id": "lib2"}, "categories": [{"path": "dlc"}]},
+                {"id": "eng1", "title": "Unreal Engine", "categories": [{"path": "engines"}]},
+            ]
+            cf = Path(tmp) / "catcache.bin"
+            cf.write_text(base64.b64encode(json.dumps(cat).encode("utf-8")).decode("ascii"), encoding="ascii")
+
+            jeux = scanner.scanner_epic(manifests_dir=mdir, include_uninstalled=True, catcache_path=cf)
+            self.assertEqual(len(jeux), 2)
+            ctrl = next(g for g in jeux if g["title"] == "Control")
+            self.assertFalse(ctrl["installed"])
+            aw2 = next(g for g in jeux if g["title"] == "Alan Wake 2")
+            self.assertTrue(aw2["installed"])
+
+
 if __name__ == "__main__":
     unittest.main()
