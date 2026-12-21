@@ -1,6 +1,6 @@
 # Compagnon PC Rogueh24 — consignes
 
-**v0.2.0** : application Windows autonome (**`Rogueh24-Compagnon.exe`**, ~19 Mo, compilée avec PyInstaller + `pywebview` WebView2 + `pystray` + `Pillow`). Détecte les jeux installés sur le PC (Steam, Epic Games, GOG, Playnite), suit le jeu en cours, croise avec le catalogue des tests `rogueh24.fr` (`recherche.json`), synchronise le backlog via WordPress REST (`rogueh24/v1/compagnon/ping` et `/sync`, actifs en ligne depuis `rogueh24-ultimate` `v6.10.466`), et peut prévenir le dock OBS local (`http://127.0.0.1:8771/`).
+**v0.5.0** : application Windows autonome (**`Rogueh24-Compagnon.exe`**, ~19 Mo, compilée avec PyInstaller + `pywebview` WebView2 + `pystray` + `Pillow`). Détecte les jeux installés sur le PC (**7 boutiques** : Steam, Epic Games, GOG, Playnite, EA, Ubisoft, Battle.net/Xbox), suit le jeu en cours et l'historique des sessions (7 j), croise avec le catalogue des tests `rogueh24.fr` (`recherche.json`), propose la **connexion 1-clic navigateur / Google One Tap** (jeton SHA-256 révocable `rh24c_…` via `X-RH24-Compagnon-Token` / `Authorization: Bearer`, modale `? Aide` 5 cartes, bouton Déconnecter, Connexion avancée repliée), un **auto-update sécurisé SHA-256** (`SHA256SUMS.txt` + relance en 1 clic), synchronise le backlog via WordPress REST (`rogueh24/v1/compagnon/ping`, `/sync` et `/revoke`, actifs en ligne), et peut prévenir le dock OBS local (`http://127.0.0.1:8771/`). Tests unitaires : `20/20` OK.
 
 ## Règles
 
@@ -15,5 +15,5 @@
 - Lancer depuis les sources : `python -X utf8 app_desktop.py` (ou `Compagnon RH24.bat`).
 - Test de détection seul : `python -X utf8 scanner.py`.
 - Tests unitaires : `python -X utf8 -m unittest discover -s tests -v`.
-- Compiler le `.exe` : `python -X utf8 build_exe.py` → `dist/Rogueh24-Compagnon.exe` + SHA-256.
+- Compiler le `.exe` : `python -X utf8 build_exe.py` → `dist/Rogueh24-Compagnon.exe` + `dist/SHA256SUMS.txt`.
 - Vérifier le `.exe` compilé : `dist\Rogueh24-Compagnon.exe --self-test`.
