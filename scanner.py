@@ -573,14 +573,13 @@ def _normaliser_titre_dedup(titre: str) -> str:
 
 
 MOTS_PARASITES_DOSSIER = re.compile(
-    r"\b(v\d+(\.\d+)*[a-z]?|build\s*\d+|gog|steam|epic|repack|fitgirl|dodi|codex|plaza|skidrow|empress|"
-    r"tenoke|rune|elamigos|portable|multi\d*|x64|x86|win(64|32)?|setup|update\s*\d*|goty|deluxe edition)\b",
+    r"\b(v\d+(\.\d+)*[a-z]?|build\s*\d+|gog|steam|epic|portable|multi\d*|x64|x86|win(64|32)?|setup|update\s*\d*|goty|deluxe edition)\b",
     re.I,
 )
 
 
 def nettoyer_nom_dossier(nom: str) -> str:
-    """« Valor.Mortis.v1.2-GOG [FitGirl] » -> « Valor Mortis »."""
+    """« Valor.Mortis.v1.2-GOG [Deluxe] » -> « Valor Mortis »."""
     s = re.sub(r"[\[(].*?[\])]", " ", str(nom or ""))
     s = re.sub(r"(?<![a-z])v\d+(\.\d+)+[a-z]?", " ", s, flags=re.I)  # v1.2.3 avant de toucher aux points
     s = re.sub(r"\b(?:[A-Za-z]\.){2,}[A-Za-z]?\.?", lambda m: m.group(0).replace(".", ""), s)  # S.T.A.L.K.E.R.

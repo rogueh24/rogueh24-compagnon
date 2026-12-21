@@ -619,8 +619,8 @@ class TestDossiersPersoV07(unittest.TestCase):
     """Jeux installés à la main (ex. C:\\Games) : un sous-dossier avec un .exe = un jeu « Perso »."""
 
     def _arbo(self, racine: Path):
-        for chemin in ("Valor.Mortis.v1.2-GOG/bin/Game.exe", "Hades II [FitGirl Repack]/Hades2.exe",
-                       "Hades II [FitGirl Repack]/unins000.exe", "Sauvegardes/notes.txt", "Setups/setup.exe"):
+        for chemin in ("Valor.Mortis.v1.2-GOG/bin/Game.exe", "Hades II [Deluxe]/Hades2.exe",
+                       "Hades II [Deluxe]/unins000.exe", "Sauvegardes/notes.txt", "Setups/setup.exe"):
             f = racine / chemin
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_bytes(b"")
@@ -628,7 +628,7 @@ class TestDossiersPersoV07(unittest.TestCase):
     def test_nettoyage_des_noms(self):
         n = scanner.nettoyer_nom_dossier
         self.assertEqual(n("Valor.Mortis.v1.2-GOG"), "Valor Mortis")
-        self.assertEqual(n("Hades II [FitGirl Repack]"), "Hades II")
+        self.assertEqual(n("Hades II [Deluxe]"), "Hades II")
         self.assertEqual(n("Cyberpunk.2077.v2.12.GOG"), "Cyberpunk 2077")
         self.assertEqual(n("Half-Life 2"), "Half-Life 2")
         self.assertEqual(n("S.T.A.L.K.E.R. 2"), "STALKER 2")
@@ -643,7 +643,7 @@ class TestDossiersPersoV07(unittest.TestCase):
     def test_dossier_d_un_seul_jeu_et_renommage(self):
         with tempfile.TemporaryDirectory() as tmp:
             self._arbo(Path(tmp))
-            seul = Path(tmp) / "Hades II [FitGirl Repack]"
+            seul = Path(tmp) / "Hades II [Deluxe]"
             (jeu,) = scanner.scanner_dossiers_perso([str(seul)])
             (renomme,) = scanner.scanner_dossiers_perso([str(seul)], {jeu["key"]: "Hades 2"})
         self.assertEqual(jeu["title"], "Hades II")
@@ -663,9 +663,9 @@ class TestDossiersPersoV07(unittest.TestCase):
 
     def test_deux_copies_du_meme_jeu_restent_detectees(self):
         a = {"key": "perso:a", "store": "perso", "store_id": "a", "title": "Valor Mortis", "install_dir": r"C:\Games\Valor Mortis"}
-        b = {"key": "perso:b", "store": "perso", "store_id": "b", "title": "Valor Mortis", "install_dir": r"C:\Games\Valor Mortis [Repack]"}
+        b = {"key": "perso:b", "store": "perso", "store_id": "b", "title": "Valor Mortis", "install_dir": r"C:\Games\Valor Mortis [v1.2]"}
         scanner._fusionner_doublon(a, b)
-        res = detecteur.identifier_jeu_actif([r"C:\Games\Valor Mortis [Repack]\VM.exe"], [a])
+        res = detecteur.identifier_jeu_actif([r"C:\Games\Valor Mortis [v1.2]\VM.exe"], [a])
         self.assertEqual(res["game"]["key"], "perso:a")
 
     def test_api_ajout_renommage_retrait(self):
@@ -693,7 +693,7 @@ class TestDossiersPersoV07(unittest.TestCase):
 class TestRenommageDeuxCopies(unittest.TestCase):
     def test_renommer_garde_les_copies_ensemble(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for d in ("Valor Mortis", "Valor Mortis [FitGirl Repack]"):
+            for d in ("Valor Mortis", "Valor Mortis [Deluxe]"):
                 (Path(tmp) / d).mkdir()
                 (Path(tmp) / d / "VM.exe").write_bytes(b"")
             jeux = scanner.scanner_dossiers_perso([tmp])
