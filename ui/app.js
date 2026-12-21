@@ -392,7 +392,7 @@ el("btn-sync-all").addEventListener("click", async () => {
     if (res.ok) {
       let msg = `Synchro OK : ${resumeSync(res)}.`;
       if (res.auto_add === "" && res.unmatched_count > 0) {
-        msg += " Pour les ajouter au backlog, choisissez « Jeux lancés » ou « Tous » sur votre page Backlog.";
+        msg += " Pour les ajouter au backlog, choisissez « Joués » ou « Tous » sur votre page Backlog.";
       }
       afficherToast(msg, "ok");
     } else {
