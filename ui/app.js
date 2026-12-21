@@ -256,6 +256,9 @@ function renderEtat(data) {
     ((data.counts && data.counts.ubisoft) || 0) +
     ((data.counts && data.counts.ea) || 0) +
     ((data.counts && data.counts.playnite) || 0) +
+    ((data.counts && data.counts.battlenet) || 0) +
+    ((data.counts && data.counts.humble) || 0) +
+    ((data.counts && data.counts.rockstar) || 0) +
     ((data.counts && data.counts.perso) || 0);
   if (el("count-autres")) {
     el("count-autres").textContent = String(autres);

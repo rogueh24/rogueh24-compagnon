@@ -473,8 +473,16 @@ def scanner_gog() -> list[dict]:
     return jeux
 
 
-def scanner_gog_galaxy(db_path: Path | None = None) -> list[dict]:
-    """Lit la bibliothèque GOG Galaxy 2.0 (titres + temps de jeu) en lecture seule SQLite."""
+# Préfixe des releaseKey de GOG Galaxy → boutique du Compagnon.
+# ponytail: itch (bundles de centaines de jeux gratuits) et psn (console) sont laissés de côté exprès.
+GALAXY_BOUTIQUES = {
+    "gog": "gog", "steam": "steam", "epic": "epic", "xboxone": "xbox", "origin": "ea",
+    "uplay": "ubisoft", "battlenet": "battlenet", "humble": "humble", "rockstar": "rockstar",
+}
+
+
+def scanner_galaxy(db_path: Path | None = None) -> list[dict]:
+    """Lit en lecture seule la bibliothèque GOG Galaxy 2.0 : GOG et toutes les boutiques qui y sont reliées."""
     p = db_path or Path(r"C:\ProgramData\GOG.com\Galaxy\storage\galaxy-2.0.db")
     if not p.is_file():
         return []
@@ -485,30 +493,25 @@ def scanner_gog_galaxy(db_path: Path | None = None) -> list[dict]:
         conn = sqlite3.connect(uri, uri=True, timeout=3.0)
         cur = conn.cursor()
         tables = {row[0] for row in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-        if "LimitedDetails" not in tables and "LibraryReleases" not in tables:
-            return []
         temps_map: dict[str, int] = {}
         cols_temps = {r[1] for r in cur.execute("PRAGMA table_info(GameTimes)")} if "GameTimes" in tables else set()
         col_temps = next((c for c in ("minutesInGame", "timeInMinutes") if c in cols_temps), "")
         if col_temps:
-            for rk, mins in cur.execute(f"SELECT releaseKey, {col_temps} FROM GameTimes WHERE releaseKey LIKE 'gog_%'"):
+            for rk, mins in cur.execute(f"SELECT releaseKey, {col_temps} FROM GameTimes"):
                 try:
                     t = max(0, int(mins or 0))
                 except (TypeError, ValueError):
                     t = 0
-                if rk and t > temps_map.get(rk, 0):
+                if rk and t > temps_map.get(str(rk), 0):
                     temps_map[str(rk)] = t
         lignes = []
-        cols_ld = {r[1] for r in cur.execute("PRAGMA table_info(LimitedDetails)")} if "LimitedDetails" in tables else set()
-        if {"releaseKey", "title"} <= cols_ld:
-            lignes = cur.execute("SELECT releaseKey, title FROM LimitedDetails WHERE releaseKey LIKE 'gog_%'").fetchall()
-        if not lignes and {"LibraryReleases", "GamePieces", "GamePieceTypes"} <= tables:
-            # Galaxy récent : LimitedDetails vide, bibliothèque dans LibraryReleases, titres JSON dans GamePieces
+        if {"LibraryReleases", "GamePieces", "GamePieceTypes"} <= tables:
+            # Galaxy récent : bibliothèque dans LibraryReleases, titres JSON dans GamePieces
             requete = (
                 "SELECT lr.releaseKey, gp.value FROM LibraryReleases lr "
                 "JOIN GamePieces gp ON gp.releaseKey = lr.releaseKey "
                 "JOIN GamePieceTypes t ON t.id = gp.gamePieceTypeId "
-                "WHERE lr.releaseKey LIKE 'gog_%' AND t.type IN ('title', 'originalTitle') "
+                "WHERE t.type IN ('title', 'originalTitle') "
                 "ORDER BY t.type DESC"  # 'title' (nom choisi) avant 'originalTitle'
             )
             for rk, valeur in cur.execute(requete):
@@ -518,19 +521,24 @@ def scanner_gog_galaxy(db_path: Path | None = None) -> list[dict]:
                     titre = None
                 if titre:
                     lignes.append((rk, titre))
+        cols_ld = {r[1] for r in cur.execute("PRAGMA table_info(LimitedDetails)")} if "LimitedDetails" in tables else set()
+        if not lignes and {"releaseKey", "title"} <= cols_ld:  # ancien Galaxy : GOG seulement
+            lignes = cur.execute("SELECT releaseKey, title FROM LimitedDetails WHERE releaseKey LIKE 'gog_%'").fetchall()
         vus = set()
         for rk, titre in lignes:
             rk_s = str(rk or "").strip()
-            gid = rk_s[4:] if rk_s.startswith("gog_") else rk_s
+            prefixe, _, ident = rk_s.partition("_")
+            store = GALAXY_BOUTIQUES.get(prefixe)
             nom = str(titre or "").strip()
-            if not gid or not nom or gid in vus:
-                continue
-            vus.add(gid)
+            if not store or not ident or not nom or "@subscription" in ident or rk_s in vus:
+                continue  # @subscription : jeu prêté par un abonnement (EA Play), pas possédé
+            vus.add(rk_s)
+            appid = int(ident) if store == "steam" and ident.isdigit() else 0
             jeux.append({
-                "key": f"gog:{gid[:32]}",
-                "store": "gog",
-                "store_id": gid[:32],
-                "steam_appid": 0,
+                "key": f"{store}:{ident[:32]}",
+                "store": store,
+                "store_id": ident[:32],
+                "steam_appid": appid,
                 "title": nom,
                 "install_dir": "",
                 "size_bytes": 0,
@@ -867,7 +875,7 @@ def scanner_tout(include_uninstalled: bool = False, dossiers_perso: list[str] | 
     bruts.extend(scanner_epic(include_uninstalled=include_uninstalled))
     bruts.extend(scanner_gog())
     if include_uninstalled:
-        bruts.extend(scanner_gog_galaxy())
+        bruts.extend(scanner_galaxy())
     bruts.extend(scanner_xbox())
     bruts.extend(scanner_ubisoft())
     bruts.extend(scanner_ea())
@@ -896,7 +904,7 @@ def scanner_tout(include_uninstalled: bool = False, dossiers_perso: list[str] | 
             par_titre[t_norm] = j
 
     jeux.sort(key=lambda j: (0 if j.get("installed", True) else 1, str(j.get("title") or "").lower()))
-    compteurs = {"steam": 0, "epic": 0, "gog": 0, "playnite": 0, "xbox": 0, "ubisoft": 0, "ea": 0, "perso": 0}
+    compteurs = {"steam": 0, "epic": 0, "gog": 0, "playnite": 0, "xbox": 0, "ubisoft": 0, "ea": 0, "battlenet": 0, "humble": 0, "rockstar": 0, "perso": 0}
     installed_count = 0
     uninstalled_count = 0
     for j in jeux:

@@ -544,7 +544,7 @@ class TestBibliothequesCompletes(unittest.TestCase):
             conn.commit()
             conn.close()
 
-            galaxy = scanner.scanner_gog_galaxy(db_path=db)
+            galaxy = scanner.scanner_galaxy(db_path=db)
             self.assertEqual(len(galaxy), 2)
             self.assertEqual({g["title"]: g["playtime_minutes"] for g in galaxy}, {"The Witcher 3": 4200, "Disco Elysium": 900})
 
@@ -552,7 +552,7 @@ class TestBibliothequesCompletes(unittest.TestCase):
             with patch.object(scanner, "scanner_steam", return_value=[]), \
                  patch.object(scanner, "scanner_epic", return_value=[]), \
                  patch.object(scanner, "scanner_gog", return_value=inst), \
-                 patch.object(scanner, "scanner_gog_galaxy", return_value=galaxy), \
+                 patch.object(scanner, "scanner_galaxy", return_value=galaxy), \
                  patch.object(scanner, "scanner_xbox", return_value=[]), \
                  patch.object(scanner, "scanner_ubisoft", return_value=[]), \
                  patch.object(scanner, "scanner_ea", return_value=[]), \
@@ -577,16 +577,23 @@ class TestBibliothequesCompletes(unittest.TestCase):
             conn.execute("CREATE TABLE GamePieces (releaseKey TEXT, gamePieceTypeId INTEGER, userId INTEGER, value TEXT)")
             conn.execute("CREATE TABLE GameTimes (userId INTEGER, releaseKey TEXT, minutesInGame INTEGER)")
             conn.executemany("INSERT INTO GamePieceTypes VALUES (?, ?)", [(11, "originalTitle"), (13, "title")])
-            conn.executemany("INSERT INTO LibraryReleases VALUES (?, 1, ?)", [(1, "gog_1"), (2, "gog_2"), (3, "epic_x")])
+            cles = ["gog_1", "gog_2", "epic_x", "steam_620", "itch_9", "origin_A@subscription"]
+            conn.executemany("INSERT INTO LibraryReleases VALUES (?, 1, ?)", list(enumerate(cles)))
             conn.executemany("INSERT INTO GamePieces VALUES (?, ?, 1, ?)", [
                 ("gog_1", 11, '{"title":"Hob original"}'), ("gog_1", 13, '{"title":"Hob"}'),
-                ("gog_2", 11, '{"title":"Broforce"}'), ("epic_x", 11, '{"title":"Pas GOG"}'),
+                ("gog_2", 11, '{"title":"Broforce"}'), ("epic_x", 11, '{"title":"Sable"}'),
+                ("steam_620", 11, '{"title":"Portal 2"}'), ("itch_9", 11, '{"title":"Bundle"}'),
+                ("origin_A@subscription", 11, '{"title":"Pret EA Play"}'),
             ])
             conn.execute("INSERT INTO GameTimes VALUES (1, 'gog_2', 487)")
             conn.commit()
             conn.close()
-            galaxy = scanner.scanner_gog_galaxy(db_path=db)
-            self.assertEqual({g["title"]: g["playtime_minutes"] for g in galaxy}, {"Hob": 0, "Broforce": 487})
+            galaxy = scanner.scanner_galaxy(db_path=db)
+            self.assertEqual(
+                {g["title"]: (g["store"], g["playtime_minutes"]) for g in galaxy},
+                {"Hob": ("gog", 0), "Broforce": ("gog", 487), "Sable": ("epic", 0), "Portal 2": ("steam", 0)},
+            )
+            self.assertEqual([g["steam_appid"] for g in galaxy if g["store"] == "steam"], [620])
 
     def test_epic_lanceur_v2_catalog_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
