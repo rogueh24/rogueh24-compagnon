@@ -547,10 +547,21 @@ function renderHistorique(hist) {
   }
 }
 
-async function verifierMiseAJour() {
+async function verifierMiseAJour(forcer = false) {
   try {
-    const resp = await fetch("/api/update");
+    const resp = await fetch(forcer ? "/api/update/verifier" : "/api/update");
     const data = await resp.json();
+    const info = el("info-maj");
+    if (info && data) {
+      if (!data.ok) info.textContent = "vérification impossible (hors ligne ?)";
+      else if (data.update_available) info.textContent = `v${data.latest} disponible`;
+      else info.textContent = `à jour (v${data.current})`;
+    }
+    if (forcer && data && data.ok && !data.update_available) {
+      afficherToast(`Le Compagnon est à jour (v${data.current}).`, "ok");
+    } else if (forcer && data && !data.ok) {
+      afficherToast("Impossible de vérifier les mises à jour (connexion ?).", "err");
+    }
     const banner = el("update-banner");
     if (banner && data && data.update_available && data.latest) {
       el("update-text").textContent = `Nouvelle version v${data.latest} disponible (actuelle : v${data.current}).`;
@@ -564,6 +575,17 @@ async function verifierMiseAJour() {
   } catch (e) {
     // Vérification silencieuse : aucune erreur affichée hors ligne
   }
+}
+
+const btnUpdCheck = el("btn-update-check");
+if (btnUpdCheck) {
+  btnUpdCheck.addEventListener("click", async () => {
+    btnUpdCheck.disabled = true;
+    await verifierMiseAJour(true);
+    btnUpdCheck.disabled = false;
+    const banner = el("update-banner");
+    if (banner && !banner.hidden) banner.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
 }
 
 const btnUpd = el("btn-update-install");

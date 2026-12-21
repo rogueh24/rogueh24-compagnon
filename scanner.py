@@ -325,8 +325,19 @@ def _lire_epic_catcache(catcache_path: Path) -> list[dict]:
     if isinstance(decoded, list):
         return [x for x in decoded if isinstance(x, dict)]
     if isinstance(decoded, dict):
+        if isinstance(decoded.get("items"), dict):  # lanceur Epic v2 : {"items": {id: {"item": {...}}}}
+            return [x["item"] for x in decoded["items"].values() if isinstance(x, dict) and isinstance(x.get("item"), dict)]
         return [x for x in decoded.values() if isinstance(x, dict)]
     return []
+
+
+def _caches_epic() -> list[Path]:
+    """Ancien lanceur (catcache.bin) puis lanceur v2 (com.epicgames.eglv2)."""
+    caches = [Path(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Catalog\catcache.bin")]
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        caches.append(Path(local) / "com.epicgames.eglv2" / "cache" / "prod" / "catalog-cache.json")
+    return caches
 
 
 def scanner_epic(
@@ -376,9 +387,10 @@ def scanner_epic(
             })
 
     if include_uninstalled:
-        cache_file = catcache_path or Path(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Catalog\catcache.bin")
+        caches = [catcache_path] if catcache_path else _caches_epic()
+        items = [item for c in caches for item in _lire_epic_catcache(c)]
         vus_titres_epic = {_normaliser_titre_dedup(j["title"]) for j in jeux if j.get("title")}
-        for item in _lire_epic_catcache(cache_file):
+        for item in items:
             if item.get("mainGameItem"):
                 continue
             cats = item.get("categories") or []
@@ -473,19 +485,41 @@ def scanner_gog_galaxy(db_path: Path | None = None) -> list[dict]:
         conn = sqlite3.connect(uri, uri=True, timeout=3.0)
         cur = conn.cursor()
         tables = {row[0] for row in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-        if "LimitedDetails" not in tables:
+        if "LimitedDetails" not in tables and "LibraryReleases" not in tables:
             return []
         temps_map: dict[str, int] = {}
-        if "GameTimes" in tables:
-            for rk, mins in cur.execute("SELECT releaseKey, timeInMinutes FROM GameTimes WHERE releaseKey LIKE 'gog_%'"):
+        cols_temps = {r[1] for r in cur.execute("PRAGMA table_info(GameTimes)")} if "GameTimes" in tables else set()
+        col_temps = next((c for c in ("minutesInGame", "timeInMinutes") if c in cols_temps), "")
+        if col_temps:
+            for rk, mins in cur.execute(f"SELECT releaseKey, {col_temps} FROM GameTimes WHERE releaseKey LIKE 'gog_%'"):
                 try:
                     t = max(0, int(mins or 0))
                 except (TypeError, ValueError):
                     t = 0
                 if rk and t > temps_map.get(rk, 0):
                     temps_map[str(rk)] = t
+        lignes = []
+        cols_ld = {r[1] for r in cur.execute("PRAGMA table_info(LimitedDetails)")} if "LimitedDetails" in tables else set()
+        if {"releaseKey", "title"} <= cols_ld:
+            lignes = cur.execute("SELECT releaseKey, title FROM LimitedDetails WHERE releaseKey LIKE 'gog_%'").fetchall()
+        if not lignes and {"LibraryReleases", "GamePieces", "GamePieceTypes"} <= tables:
+            # Galaxy récent : LimitedDetails vide, bibliothèque dans LibraryReleases, titres JSON dans GamePieces
+            requete = (
+                "SELECT lr.releaseKey, gp.value FROM LibraryReleases lr "
+                "JOIN GamePieces gp ON gp.releaseKey = lr.releaseKey "
+                "JOIN GamePieceTypes t ON t.id = gp.gamePieceTypeId "
+                "WHERE lr.releaseKey LIKE 'gog_%' AND t.type IN ('title', 'originalTitle') "
+                "ORDER BY t.type DESC"  # 'title' (nom choisi) avant 'originalTitle'
+            )
+            for rk, valeur in cur.execute(requete):
+                try:
+                    titre = json.loads(valeur or "{}").get("title")
+                except (ValueError, AttributeError):
+                    titre = None
+                if titre:
+                    lignes.append((rk, titre))
         vus = set()
-        for rk, titre in cur.execute("SELECT releaseKey, title FROM LimitedDetails WHERE releaseKey LIKE 'gog_%'"):
+        for rk, titre in lignes:
             rk_s = str(rk or "").strip()
             gid = rk_s[4:] if rk_s.startswith("gog_") else rk_s
             nom = str(titre or "").strip()

@@ -565,6 +565,40 @@ class TestBibliothequesCompletes(unittest.TestCase):
             self.assertTrue(w3["installed"])
             self.assertEqual(w3["playtime_minutes"], 4200)
 
+    def test_gog_galaxy_schema_recent(self):
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "galaxy-2.0.db"
+            conn = sqlite3.connect(db)
+            conn.execute("CREATE TABLE LimitedDetails (id INTEGER, productId INTEGER, title TEXT)")
+            conn.execute("CREATE TABLE LibraryReleases (id INTEGER, userId INTEGER, releaseKey TEXT)")
+            conn.execute("CREATE TABLE GamePieceTypes (id INTEGER, type TEXT)")
+            conn.execute("CREATE TABLE GamePieces (releaseKey TEXT, gamePieceTypeId INTEGER, userId INTEGER, value TEXT)")
+            conn.execute("CREATE TABLE GameTimes (userId INTEGER, releaseKey TEXT, minutesInGame INTEGER)")
+            conn.executemany("INSERT INTO GamePieceTypes VALUES (?, ?)", [(11, "originalTitle"), (13, "title")])
+            conn.executemany("INSERT INTO LibraryReleases VALUES (?, 1, ?)", [(1, "gog_1"), (2, "gog_2"), (3, "epic_x")])
+            conn.executemany("INSERT INTO GamePieces VALUES (?, ?, 1, ?)", [
+                ("gog_1", 11, '{"title":"Hob original"}'), ("gog_1", 13, '{"title":"Hob"}'),
+                ("gog_2", 11, '{"title":"Broforce"}'), ("epic_x", 11, '{"title":"Pas GOG"}'),
+            ])
+            conn.execute("INSERT INTO GameTimes VALUES (1, 'gog_2', 487)")
+            conn.commit()
+            conn.close()
+            galaxy = scanner.scanner_gog_galaxy(db_path=db)
+            self.assertEqual({g["title"]: g["playtime_minutes"] for g in galaxy}, {"Hob": 0, "Broforce": 487})
+
+    def test_epic_lanceur_v2_catalog_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cf = Path(tmp) / "catalog-cache.json"
+            cf.write_text(json.dumps({"schemaVersion": 1, "items": {
+                "a": {"item": {"id": "a", "title": "Sable", "categories": [{"path": "games"}, {"path": "applications"}]}},
+                "b": {"item": {"id": "b", "title": "Un DLC", "categories": [{"path": "addons"}]}},
+            }}), encoding="utf-8")
+            jeux = scanner.scanner_epic(manifests_dir=Path(tmp) / "absent", include_uninstalled=True, catcache_path=cf)
+            self.assertEqual([j["title"] for j in jeux], ["Sable"])
+            self.assertFalse(jeux[0]["installed"])
+
     def test_epic_catcache_non_installe(self):
         import base64
 

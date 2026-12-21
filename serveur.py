@@ -465,6 +465,8 @@ def creer_handler(etat: EtatCompagnon, port: int):
                 return self._envoyer_json(200, etat.etat_json())
             if chemin == "/api/update":
                 return self._envoyer_json(200, etat.verifier_update())
+            if chemin == "/api/update/verifier":
+                return self._envoyer_json(200, etat.verifier_update(forcer=True))
             if chemin in ("/", "/index.html"):
                 f = UI_DIR / "index.html"
             elif chemin.startswith("/ui/"):
