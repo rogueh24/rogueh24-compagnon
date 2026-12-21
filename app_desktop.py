@@ -105,6 +105,10 @@ def main() -> int:
         quitter_demande.set()
         stop_event.set()
         try:
+            etat.rendre_main_obs()
+        except Exception:
+            pass
+        try:
             serveur.shutdown()
             serveur.server_close()
         except Exception:

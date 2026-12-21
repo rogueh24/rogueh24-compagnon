@@ -568,3 +568,48 @@ class TestBlocObsCache(unittest.TestCase):
 
     def test_sonde_refuse_url_distante(self):
         self.assertFalse(pont_obs.dock_repond("http://example.com:8771"))
+
+
+class TestObsRendLaMain(unittest.TestCase):
+    """Live du 21/12/2026 : Wallpaper Engine pris pour le jeu, et titre resté sur le stream."""
+
+    def test_wallpaper_engine_n_est_pas_un_jeu(self):
+        self.assertTrue(scanner._est_outil_steam("431960", "Wallpaper Engine"))
+
+    def test_retrait_de_la_cle_jeu(self):
+        from io import BytesIO
+        from unittest.mock import MagicMock, patch
+        envoye = {}
+
+        def faux_urlopen(req, timeout=0):
+            rep = MagicMock(status=200)
+            if req.data is None:
+                rep.read.return_value = b'window.RH24_DOCK = {"jeu": "Wallpaper Engine", "theme": "nuit"};'
+            else:
+                envoye.update(json.loads(req.data))
+            rep.__enter__.return_value = rep
+            return rep
+
+        with patch.object(pont_obs, "urlopen", faux_urlopen):
+            res = pont_obs.mettre_a_jour_jeu_obs("http://127.0.0.1:8771", None)
+        self.assertTrue(res["ok"])
+        self.assertEqual(envoye, {"theme": "nuit"})
+
+    def test_jeu_ferme_puis_quitter_rend_la_main(self):
+        from unittest.mock import patch
+        etat = serveur.EtatCompagnon()
+        etat.cfg = {**config.DEFAUT_CONFIG, "obs_bridge": True}
+        appels = []
+        actif = {"title": "Valor Mortis"}
+        with patch.object(serveur, "mettre_a_jour_jeu_obs", lambda url, t: appels.append(t) or {"ok": True}), \
+             patch.object(etat.suiveur, "mettre_a_jour", lambda jeux: (actif["title"] and {"title": actif["title"]}, None)):
+            etat.tick_detection()
+            actif["title"] = None
+            etat.tick_detection()
+            etat.tick_detection()
+            self.assertEqual(appels, ["Valor Mortis", None])
+            actif["title"] = "Valor Mortis"
+            etat.tick_detection()
+            etat.rendre_main_obs()
+            etat.rendre_main_obs()
+            self.assertEqual(appels, ["Valor Mortis", None, "Valor Mortis", None])

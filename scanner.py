@@ -28,6 +28,13 @@ STEAM_OUTILS_IDS = {
     "2180100",  # Proton Hotfix
     "2348590",  # Proton 8.0
     "2805730",  # Proton 9.0
+    # Logiciels vendus sur Steam qui tournent en fond : jamais « le jeu en cours ».
+    "431960",   # Wallpaper Engine
+    "388080",   # Borderless Gaming
+    "993090",   # Lossless Scaling
+    "250820",   # SteamVR
+    "1905180",  # OBS Studio
+    "629520",   # Soundpad
 }
 
 STEAM_PREFIXES_EXCLUS = (

@@ -189,13 +189,15 @@ class EtatCompagnon:
                 sauvegarder_historique(self.historique)
             titre_actif = actif["title"] if actif else None
             doit_obs = cfg.get("obs_bridge") and titre_actif and titre_actif != self.obs_dernier_titre
+            # Jeu fermé après un envoi : on rend la main au dock (sinon le titre reste à l'écran).
+            doit_rendre = not titre_actif and self.obs_dernier_titre is not None
             if doit_obs:
                 self.obs_dernier_titre = titre_actif
             elif not titre_actif:
                 self.obs_dernier_titre = None
 
-        if doit_obs and titre_actif:
-            rep = mettre_a_jour_jeu_obs(cfg.get("obs_dock_url", "http://127.0.0.1:8771"), titre_actif)
+        if (doit_obs and titre_actif) or doit_rendre:
+            rep = mettre_a_jour_jeu_obs(cfg.get("obs_dock_url", "http://127.0.0.1:8771"), titre_actif if doit_obs else None)
             with self.lock:
                 self.last_obs = rep
 
@@ -203,6 +205,15 @@ class EtatCompagnon:
             jeu_t = next((x for x in jeux if x["key"] == terminee["key"]), None)
             if jeu_t:
                 self.synchroniser(jeu_t["key"], "")
+
+    def rendre_main_obs(self) -> None:
+        """À la fermeture : retire le titre envoyé par le Compagnon, le dock reprend son réglage."""
+        with self.lock:
+            if self.obs_dernier_titre is None:
+                return
+            self.obs_dernier_titre = None
+            url = self.cfg.get("obs_dock_url", "http://127.0.0.1:8771")
+        mettre_a_jour_jeu_obs(url, None)
 
     def etat_json(self) -> dict:
         with self.lock:
@@ -544,6 +555,7 @@ def main():
         pass
     finally:
         stop_event.set()
+        etat.rendre_main_obs()
         serveur.server_close()
 
 

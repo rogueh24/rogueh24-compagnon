@@ -38,8 +38,10 @@ def dock_repond(dock_url: str, timeout: float = 0.6) -> bool:
         return False
 
 
-def mettre_a_jour_jeu_obs(dock_url: str, titre_jeu: str) -> dict:
-    """Met à jour la clé `jeu` dans le dock OBS local en préservant toutes les autres clés."""
+def mettre_a_jour_jeu_obs(dock_url: str, titre_jeu: str | None) -> dict:
+    """Met à jour la clé `jeu` dans le dock OBS local en préservant toutes les autres clés.
+
+    `titre_jeu=None` retire la clé : le dock reprend son propre réglage (config.js, « auto »)."""
     base = str(dock_url or "").rstrip("/")
     if not est_url_locale(base):
         return {"ok": False, "message": "Le pont OBS n'accepte qu'une adresse locale (127.0.0.1 ou localhost)."}
@@ -52,7 +54,10 @@ def mettre_a_jour_jeu_obs(dock_url: str, titre_jeu: str) -> dict:
     except (URLError, OSError):
         pass
 
-    reglages["jeu"] = str(titre_jeu or "").strip()
+    if titre_jeu is None:
+        reglages.pop("jeu", None)
+    else:
+        reglages["jeu"] = str(titre_jeu).strip()
 
     try:
         body = json.dumps(reglages, ensure_ascii=False).encode("utf-8")
@@ -64,6 +69,8 @@ def mettre_a_jour_jeu_obs(dock_url: str, titre_jeu: str) -> dict:
         )
         with urlopen(req_post, timeout=3) as resp:
             if 200 <= resp.status < 300:
+                if titre_jeu is None:
+                    return {"ok": True, "message": "Dock OBS rendu à son réglage."}
                 return {"ok": True, "message": f"Dock OBS mis à jour : {reglages['jeu'] or '(vide)'}"}
             return {"ok": False, "message": f"Dock OBS a répondu HTTP {resp.status}."}
     except (URLError, OSError):
