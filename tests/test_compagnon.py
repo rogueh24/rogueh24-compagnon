@@ -412,6 +412,27 @@ class TestAutoUpdateV05(unittest.TestCase):
             self.assertFalse(dest2.exists())
 
 
+class TestSyncFileImport(unittest.TestCase):
+    def test_sync_additionne_queued_et_garde_le_choix(self):
+        from unittest.mock import patch
+
+        reponses = [
+            {"ok": True, "updated": 2, "unchanged": 1, "unmatched": [{"title": "A"}] * 97, "queued": 97, "auto_add": "tous"},
+            {"ok": True, "updated": 0, "unchanged": 0, "unmatched": [{"title": "B"}] * 5, "queued": 5, "auto_add": "tous"},
+        ]
+        jeux = [{"title": f"J{i}"} for i in range(105)]
+        with patch.object(client_site, "_appel_rest", side_effect=reponses):
+            r = client_site.sync_games({"site_url": "https://exemple.fr/"}, jeux)
+        self.assertEqual((r["queued"], r["auto_add"], r["unmatched_count"]), (102, "tous", 102))
+        self.assertEqual(r["backlog_url"], "https://exemple.fr/backlog/")
+
+        ancien_site = {"ok": True, "updated": 0, "unchanged": 0, "unmatched": [{"title": "A"}]}
+        with patch.object(client_site, "_appel_rest", return_value=ancien_site):
+            r = client_site.sync_games({}, [{"title": "A"}])
+        self.assertIsNone(r["auto_add"])
+        self.assertEqual(r["queued"], 0)
+
+
 class TestEchangeMaj(unittest.TestCase):
     def test_remplacer_exe_ok_et_nettoyage_au_demarrage(self):
         with tempfile.TemporaryDirectory() as tmp:

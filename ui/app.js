@@ -283,7 +283,12 @@ function renderEtat(data) {
   el("info-catalog").textContent = data.tests_count ? `${data.tests_count} tests en cache` : "indisponible";
   if (data.last_sync) {
     if (data.last_sync.ok) {
-      el("info-sync").textContent = `${data.last_sync.updated} maj · ${data.last_sync.unchanged} inchangés · ${data.last_sync.unmatched_count} hors backlog`;
+      el("info-sync").textContent = resumeSync(data.last_sync);
+      const lien = el("info-sync-choix");
+      if (lien) {
+        lien.hidden = !(data.last_sync.auto_add === "" && data.last_sync.unmatched_count > 0);
+        lien.href = data.last_sync.backlog_url || "https://rogueh24.fr/backlog/";
+      }
     } else {
       el("info-sync").textContent = `erreur : ${data.last_sync.error || "?"}`;
     }
@@ -371,13 +376,25 @@ el("btn-scan").addEventListener("click", async () => {
   }
 });
 
+function resumeSync(r) {
+  let t = `${r.updated} maj · ${r.unchanged} inchangés`;
+  if (r.queued > 0) t += ` · ${r.queued} en cours d'ajout au backlog`;
+  const reste = r.unmatched_count - (r.queued || 0);
+  if (reste > 0) t += ` · ${reste} hors backlog`;
+  return t;
+}
+
 el("btn-sync-all").addEventListener("click", async () => {
   const btn = el("btn-sync-all");
   btn.disabled = true;
   try {
     const res = await apiPost("/api/sync", {});
     if (res.ok) {
-      afficherToast(`Synchro OK : ${res.updated} mis à jour, ${res.unchanged} inchangés, ${res.unmatched_count} hors backlog.`, "ok");
+      let msg = `Synchro OK : ${resumeSync(res)}.`;
+      if (res.auto_add === "" && res.unmatched_count > 0) {
+        msg += " Pour les ajouter au backlog, choisissez « Jeux lancés » ou « Tous » sur votre page Backlog.";
+      }
+      afficherToast(msg, "ok");
     } else {
       afficherToast(res.error || "Échec de la synchro.", "err");
     }

@@ -183,6 +183,8 @@ def sync_games(cfg: dict, games: list[dict]) -> dict:
 
     total_updated = 0
     total_unchanged = 0
+    total_queued = 0
+    auto_add = None  # None : site sans file d'import ; "" : le membre n'a pas choisi ; "joues" / "tous"
     unmatched = []
     details = []
     for i in range(0, len(games), 100):
@@ -192,6 +194,9 @@ def sync_games(cfg: dict, games: list[dict]) -> dict:
             return res
         total_updated += int(res.get("updated", 0))
         total_unchanged += int(res.get("unchanged", 0))
+        total_queued += int(res.get("queued", 0) or 0)
+        if "auto_add" in res:
+            auto_add = str(res.get("auto_add") or "")
         unmatched.extend(res.get("unmatched") or [])
         details.extend(res.get("details") or [])
 
@@ -202,6 +207,9 @@ def sync_games(cfg: dict, games: list[dict]) -> dict:
         "unmatched_count": len(unmatched),
         "unmatched": unmatched,
         "details": details,
+        "queued": total_queued,
+        "auto_add": auto_add,
+        "backlog_url": str(cfg.get("site_url") or "https://rogueh24.fr").rstrip("/") + "/backlog/",
     }
 
 
