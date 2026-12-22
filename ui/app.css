@@ -332,6 +332,19 @@ select {
   cursor: pointer;
 }
 
+.panel-free { margin-bottom: 16px; }
+
+.free-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 8px;
+}
+
+.free-list .game-main { max-width: 100%; }
+.free-list .store-tag { white-space: nowrap; }
+.panel-free a.btn { text-decoration: none; }
+.game-row.is-owned { background: transparent; border-style: dashed; }
+
 .games-list {
   display: flex;
   flex-direction: column;

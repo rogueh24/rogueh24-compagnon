@@ -654,6 +654,40 @@ class TestBibliothequesCompletes(unittest.TestCase):
             self.assertTrue(aw2["installed"])
 
 
+class TestJeuxGratuitsV08(unittest.TestCase):
+    OFFRES = [
+        {"title": "Hadès II", "store": "Epic", "url": "https://a.fr/", "end": 0},
+        {"title": "Autre", "store": "Steam", "url": "https://b.fr/", "end": 200},
+        {"title": "Fini", "store": "Steam", "url": "https://c.fr/", "end": 50},
+    ]
+
+    def test_possede_et_fini(self):
+        r = client_site.marquer_possedes(self.OFFRES, [{"title": "HADES II™"}], maintenant=100)
+        self.assertEqual([(o["title"], o["owned"]) for o in r], [("Hadès II", True), ("Autre", False)])
+
+    def test_lecture_reseau(self):
+        import io
+        from unittest.mock import patch
+        corps = {"offres": [{"titre": "A", "boutique": "Epic", "lien": "https://a.fr/", "fin": 5}, {"titre": "B", "lien": "javascript:1"}, "x"]}
+        with patch.object(client_site, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(corps).encode())):
+            self.assertEqual(client_site.charger_gratuits(), [{"title": "A", "store": "Epic", "url": "https://a.fr/", "end": 5}])
+        with patch.object(client_site, "urlopen", side_effect=OSError):
+            self.assertIsNone(client_site.charger_gratuits())
+
+    def test_panne_garde_ancien_et_pas_de_rafale(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as appdata, patch.dict("os.environ", {"APPDATA": appdata}):
+            etat = serveur.EtatCompagnon()
+            with patch.object(serveur, "charger_gratuits", return_value=self.OFFRES[:1]) as m:
+                etat.actualiser_gratuits()
+                etat.actualiser_gratuits()
+                self.assertEqual(m.call_count, 1)
+            etat.gratuits_lus_a = 0
+            with patch.object(serveur, "charger_gratuits", return_value=None):
+                etat.actualiser_gratuits()
+            self.assertEqual(len(etat.etat_json()["free_games"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
 

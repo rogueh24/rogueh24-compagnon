@@ -21,7 +21,9 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import autostart
 import maj
 from client_site import (
+    charger_gratuits,
     charger_index_tests,
+    marquer_possedes,
     ping,
     revoquer_token,
     sync_games,
@@ -99,6 +101,8 @@ class EtatCompagnon:
         self.last_obs: dict | None = None
         self.obs_dernier_titre: str | None = None
         self.obs_dock_present: bool = False
+        self.gratuits: list[dict] = []
+        self.gratuits_lus_a: float = 0.0
         self.update_cache: dict | None = None
         self.update_checked_at: float = 0.0
         self.auth_state: str = ""
@@ -188,6 +192,18 @@ class EtatCompagnon:
             self.last_scan = int(time.time())
         return self.etat_json()
 
+    def actualiser_gratuits(self) -> None:
+        """Relit les jeux offerts, au plus toutes les 30 min (appelé en fond par la détection)."""
+        with self.lock:
+            if time.time() - self.gratuits_lus_a < 1800:
+                return
+            self.gratuits_lus_a = time.time()
+            site_url = self.cfg.get("site_url", "https://rogueh24.fr")
+        offres = charger_gratuits(site_url)
+        if offres is not None:
+            with self.lock:
+                self.gratuits = offres
+
     def tick_detection(self) -> None:
         with self.lock:
             jeux = list(self.jeux)
@@ -252,6 +268,7 @@ class EtatCompagnon:
                 "tests_count": len(self.index_tests),
                 "matched_tests": tests_trouves,
                 "history": resumer_historique(self.historique),
+                "free_games": marquer_possedes(self.gratuits, self.jeux),
                 "last_scan": self.last_scan,
                 "last_sync": self.last_sync,
                 "last_obs": self.last_obs,
@@ -546,6 +563,7 @@ class Serveur(ThreadingHTTPServer):
 
 def boucle_detection(etat: EtatCompagnon, stop_event: threading.Event):
     while not stop_event.is_set():
+        threading.Thread(target=etat.actualiser_gratuits, daemon=True).start()
         try:
             etat.tick_detection()
         except Exception:

@@ -115,6 +115,33 @@ def charger_index_tests(site_url: str = "https://rogueh24.fr", cache_path: Path 
         return {}
 
 
+def charger_gratuits(site_url: str = "https://rogueh24.fr") -> list[dict] | None:
+    """Jeux offerts en ce moment (page Jeux gratuits du site). None : pas de réponse, on garde l'ancien relevé."""
+    ok, _ = verifier_url_securisee(site_url)
+    if not ok:
+        return None
+    req = Request(f"{site_url.rstrip('/')}/wp-json/rogueh24/v1/gratuits", headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+    try:
+        with urlopen(req, context=SSL_CTX, timeout=12) as resp:
+            offres = json.loads(resp.read().decode("utf-8", errors="replace")).get("offres")
+    except (OSError, URLError, ValueError, AttributeError):
+        return None
+    if not isinstance(offres, list):
+        return None
+    return [
+        {"title": str(o["titre"]), "store": str(o.get("boutique") or ""), "url": str(o["lien"]), "end": int(o.get("fin") or 0)}
+        for o in offres
+        if isinstance(o, dict) and o.get("titre") and str(o.get("lien") or "").startswith("https://")
+    ]
+
+
+def marquer_possedes(offres: list[dict], jeux: list[dict], maintenant: float | None = None) -> list[dict]:
+    """Les offres non finies, avec `owned` : le même titre est dans la bibliothèque (toutes boutiques)."""
+    t = time.time() if maintenant is None else maintenant
+    titres = {normaliser_titre_jeu(j.get("title", "")) for j in jeux}
+    return [{**o, "owned": normaliser_titre_jeu(o["title"]) in titres} for o in offres if not o["end"] or o["end"] > t]
+
+
 def verifier_url_securisee(site_url: str) -> tuple[bool, str]:
     """Refuse HTTP non chiffré hors localhost / 127.0.0.1 pour protéger le mot de passe d'application."""
     parsed = urlsplit(str(site_url or "").strip())

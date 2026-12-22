@@ -242,6 +242,54 @@ function renderJeux() {
   }
 }
 
+let gratuitsAffiches = "";
+
+function renderGratuits(offres, biblioComplete) {
+  const liste = [...(offres || [])].sort((a, b) => Number(a.owned) - Number(b.owned));
+  // L'état revient toutes les quelques secondes : on ne redessine que s'il change (sinon le focus se perd).
+  const cle = JSON.stringify([liste, biblioComplete]);
+  if (cle === gratuitsAffiches) return;
+  gratuitsAffiches = cle;
+  el("free-panel").hidden = liste.length === 0;
+  const cont = el("free-list");
+  cont.textContent = "";
+  for (const o of liste) {
+    const row = document.createElement("div");
+    row.className = "game-row" + (o.owned ? " is-owned" : "");
+    const main = document.createElement("div");
+    main.className = "game-main";
+    const ligne = document.createElement("div");
+    ligne.className = "game-title-line";
+    const titre = document.createElement("span");
+    titre.className = "game-title";
+    titre.textContent = o.title;
+    titre.title = o.title;
+    const boutique = document.createElement("span");
+    boutique.className = "store-tag";
+    boutique.textContent = o.store;
+    ligne.append(titre, boutique);
+    const meta = document.createElement("div");
+    meta.className = "game-meta";
+    // Sans les jeux non installés, la liste est incomplète : on n'affirme rien.
+    const etatJeu = o.owned ? "Vous l’avez" : biblioComplete ? "Pas dans votre bibliothèque" : "";
+    const fin = o.end ? `jusqu’au ${new Date(o.end * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}` : "";
+    meta.textContent = [etatJeu, fin].filter(Boolean).join(" · ") || "Durée limitée";
+    main.append(ligne, meta);
+    row.appendChild(main);
+    if (!o.owned) {
+      const a = document.createElement("a");
+      a.className = "btn btn-pri btn-sm";
+      a.href = o.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = "Récupérer";
+      a.setAttribute("aria-label", `Récupérer ${o.title}`);
+      row.appendChild(a);
+    }
+    cont.appendChild(row);
+  }
+}
+
 function renderEtat(data) {
   dernierEtat = data;
   if (data.version && el("app-ver")) {
@@ -279,6 +327,7 @@ function renderEtat(data) {
   }
 
   renderHistorique(data.history);
+  renderGratuits(data.free_games, !data.config || data.config.include_uninstalled !== false);
 
   el("info-catalog").textContent = data.tests_count ? `${data.tests_count} tests en cache` : "indisponible";
   if (data.last_sync) {
