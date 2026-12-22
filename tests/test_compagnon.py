@@ -389,7 +389,7 @@ class TestAutoUpdateV05(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "Rogueh24-Compagnon.exe.new"
 
-            def fake_ok(req, timeout=15):
+            def fake_ok(req, timeout=15, context=None):
                 if req.full_url == sm:
                     return FakeResp(f"{bon_hash}  Rogueh24-Compagnon.exe\n".encode("utf-8"), sm)
                 return FakeResp(payload, dl)
@@ -401,7 +401,7 @@ class TestAutoUpdateV05(unittest.TestCase):
             self.assertTrue(dest.is_file())
 
             dest2 = Path(tmp) / "bad.exe.new"
-            def fake_ko(req, timeout=15):
+            def fake_ko(req, timeout=15, context=None):
                 if req.full_url == sm:
                     return FakeResp(f"{'b' * 64}  Rogueh24-Compagnon.exe\n".encode("utf-8"), sm)
                 return FakeResp(payload, dl)
@@ -702,7 +702,7 @@ class TestObsRendLaMain(unittest.TestCase):
         from unittest.mock import MagicMock, patch
         envoye = {}
 
-        def faux_urlopen(req, timeout=0):
+        def faux_urlopen(req, timeout=0, context=None):
             rep = MagicMock(status=200)
             if req.data is None:
                 rep.read.return_value = b'window.RH24_DOCK = {"jeu": "Wallpaper Engine", "theme": "nuit"};'
