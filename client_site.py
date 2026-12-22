@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import re
+import ssl
 import sys
 import time
 import unicodedata
@@ -12,6 +13,19 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+
+def _contexte_ssl() -> ssl.SSLContext:
+    """Certificats de certifi : le magasin par défaut de Python rate la chaîne de GitHub sur
+    certains PC (« unable to get issuer certificate », vu le 22/12/2026)."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+SSL_CTX = _contexte_ssl()
+
 
 from config import APP_VERSION, chemin_cache_tests
 
@@ -85,7 +99,7 @@ def charger_index_tests(site_url: str = "https://rogueh24.fr", cache_path: Path 
     url = f"{site_url.rstrip('/')}/wp-content/uploads/rh24/recherche.json"
     req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     try:
-        with urlopen(req, timeout=12) as resp:
+        with urlopen(req, context=SSL_CTX, timeout=12) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             data = json.loads(raw)
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -150,7 +164,7 @@ def _appel_rest(cfg: dict, methode: str, chemin: str, corps: dict | None = None)
     data = json.dumps(corps).encode("utf-8") if corps is not None else None
     req = Request(url, data=data, headers=_headers_auth(cfg), method=methode)
     try:
-        with urlopen(req, timeout=20) as resp:
+        with urlopen(req, context=SSL_CTX, timeout=20) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             return json.loads(raw)
     except HTTPError as err:
@@ -268,7 +282,7 @@ def telecharger_et_verifier_maj(download_url: str, sha256_url: str, dest_path: P
 
     try:
         req_sum = Request(sha256_url, headers={"User-Agent": USER_AGENT, "Accept": "text/plain"})
-        with urlopen(req_sum, timeout=min(15, timeout)) as r:
+        with urlopen(req_sum, context=SSL_CTX, timeout=min(15, timeout)) as r:
             sums_txt = r.read().decode("utf-8", errors="replace")
         attendu = parser_sha256sums(sums_txt, "Rogueh24-Compagnon.exe")
         if not attendu:
@@ -277,7 +291,7 @@ def telecharger_et_verifier_maj(download_url: str, sha256_url: str, dest_path: P
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         h = hashlib.sha256()
         req_bin = Request(download_url, headers={"User-Agent": USER_AGENT, "Accept": "application/octet-stream"})
-        with urlopen(req_bin, timeout=timeout) as r, dest_path.open("wb") as out:
+        with urlopen(req_bin, context=SSL_CTX, timeout=timeout) as r, dest_path.open("wb") as out:
             if not url_release_autorisee(r.geturl()):
                 raise ValueError("Redirection non autorisée.")
             while True:
@@ -310,7 +324,7 @@ def verifier_mise_a_jour(
     url = _api_maj_essai() or f"https://api.github.com/repos/{repo}/releases/latest"
     req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"})
     try:
-        with urlopen(req, timeout=timeout) as resp:
+        with urlopen(req, context=SSL_CTX, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
         latest = str(data.get("tag_name") or "").lstrip("v").strip()
         html_url = str(data.get("html_url") or f"https://github.com/{repo}/releases/latest")
