@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-APP_VERSION = "0.8.1"
+APP_VERSION = "0.9.0"
 MAX_HISTORIQUE = 200
 
 DEFAUT_CONFIG = {
@@ -20,6 +20,10 @@ DEFAUT_CONFIG = {
     "scan_interval_sec": 5,
     "dossiers_jeux": [],
     "noms_perso": {},
+    "carnets_ok": False,  # le compte peut écrire des tests (dit par le site) : sans lui, aucun onglet Carnets
+    "carnet_auto": False,
+    "raccourci_capture": "Ctrl+Alt+C",
+    "raccourci_note": "Ctrl+Alt+N",
 }
 
 
@@ -86,6 +90,9 @@ def charger_config(chemin: Path | None = None) -> dict:
     cfg["auth_user"] = str(cfg.get("auth_user") or "").strip()
     cfg["dossiers_jeux"] = _propres_dossiers(cfg.get("dossiers_jeux"))
     cfg["noms_perso"] = _propres_noms(cfg.get("noms_perso"))
+    cfg["carnets_ok"], cfg["carnet_auto"] = cfg.get("carnets_ok") is True, cfg.get("carnet_auto") is True
+    for cle in ("raccourci_capture", "raccourci_note"):
+        cfg[cle] = str(cfg.get(cle) or DEFAUT_CONFIG[cle])
     return cfg
 
 
@@ -130,6 +137,7 @@ def config_publique(cfg: dict) -> dict:
         "obs_dock_url": cfg.get("obs_dock_url", DEFAUT_CONFIG["obs_dock_url"]),
         "scan_interval_sec": int(cfg.get("scan_interval_sec", 5)),
         "dossiers_jeux": list(cfg.get("dossiers_jeux") or []),
+        **{k: cfg.get(k, DEFAUT_CONFIG[k]) for k in ("carnets_ok", "carnet_auto", "raccourci_capture", "raccourci_note")},
     }
 
 

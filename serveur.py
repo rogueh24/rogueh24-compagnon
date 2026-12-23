@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import autostart
+import carnet
 import maj
 from client_site import (
     charger_gratuits,
@@ -44,6 +45,7 @@ from config import (
     sauvegarder_sessions,
 )
 from detecteur import SuiveurSession
+from fenetre_jeu import FenetreJeu, lire_raccourci
 from pont_obs import dock_repond, mettre_a_jour_jeu_obs
 from scanner import scanner_tout
 
@@ -110,6 +112,56 @@ class EtatCompagnon:
         self.port: int = PORT_DEFAUT
         # Ouvre le sélecteur de dossier Windows ; remplacé par la fenêtre native dans app_desktop.
         self.choisir_dossier = choisir_dossier_tk
+        self.carnets = carnet.Gestion(self)
+
+    def demarrer_fenetre_jeu(self) -> None:
+        """Raccourcis et petite fenêtre par-dessus le jeu (application seulement, pas les essais)."""
+        self.carnets.fenetre = FenetreJeu(
+            lambda: (self.cfg["raccourci_capture"], self.cfg["raccourci_note"]), self.carnets.capturer, self.carnets.ouvrir_note)
+        self.carnets.fenetre.demarrer()
+
+    def poser_config(self, **champs) -> None:
+        with self.lock:
+            self.cfg = sauvegarder_config({**self.cfg, **champs})
+
+    def carnets_json(self) -> dict:
+        g = self.carnets
+        if not g.actif():
+            return {"ok": True, "carnets": []}
+        return {"ok": True, "carnets": g.carnets.lister(), "erreur": g.erreur, "ia": g.ia, "refuses": g.fenetre.refuses if g.fenetre else []}
+
+    def action_carnet(self, action: str, body: dict) -> dict:
+        g, cle = self.carnets, str(body.get("key") or "")
+        if not g.actif():
+            return {"ok": False, "error": "Carnets réservés à un compte qui écrit des tests."}
+        if action == "capture":
+            return g.capturer()
+        if action == "note":
+            return g.ouvrir_note()
+        if action == "mode":
+            self.poser_config(carnet_auto=bool(body.get("auto")))
+            return self.carnets_json()
+        if action == "raccourcis":
+            r = [lire_raccourci(body.get(k)) for k in ("capture", "note")]
+            if not all(r) or r[0][:2] == r[1][:2]:
+                return {"ok": False, "error": "Deux raccourcis différents, par exemple Ctrl+Alt+C et Ctrl+Alt+N."}
+            self.poser_config(raccourci_capture=r[0][2], raccourci_note=r[1][2])
+            return self.carnets_json()
+        if action == "short":
+            g.carnets.changer(cle, no_short=bool(body.get("no_short")), modifie=time.time())
+            return self.carnets_json()
+        if action == "vider":
+            if not g.carnets.vider(cle):
+                return {"ok": False, "error": "La corbeille Windows a refusé. Rien n'est effacé."}
+            threading.Thread(target=g.synchroniser, daemon=True).start()
+            return self.carnets_json()
+        if action == "ecrire":
+            res = g.synchroniser()
+            lien = g.lien_studio()
+            if res.get("ok") and lien:
+                webbrowser.open(lien)
+            return res if not res.get("ok") or lien else {"ok": False, "error": "Le Studio du site est introuvable."}
+        return {"ok": False, "error": "Route inconnue."}
 
     def demarrer_auth_navigateur(self, open_browser: bool = True) -> dict:
         with self.lock:
@@ -141,6 +193,7 @@ class EtatCompagnon:
             nouvelle = dict(self.cfg)
             nouvelle["auth_token"] = token
             nouvelle["auth_user"] = user or "Membre"
+            self.carnets.dernier_droit = 0.0  # nouveau compte : le site redira s'il écrit des tests
             self.cfg = sauvegarder_config(nouvelle)
             self.auth_state = ""
             self.auth_state_exp = 0.0
@@ -156,6 +209,7 @@ class EtatCompagnon:
         with self.lock:
             nouvelle = dict(self.cfg)
             nouvelle["auth_token"] = ""
+            nouvelle["carnets_ok"] = False
             nouvelle["auth_user"] = ""
             self.cfg = sauvegarder_config(nouvelle)
             pub = config_publique(self.cfg)
@@ -492,6 +546,12 @@ def creer_handler(etat: EtatCompagnon, port: int):
                 return self._envoyer(400, page_err.encode("utf-8"), "text/html; charset=utf-8")
             if chemin == "/api/etat":
                 return self._envoyer_json(200, etat.etat_json())
+            if chemin == "/api/carnets":
+                return self._envoyer_json(200, etat.carnets_json())
+            if chemin == "/api/carnets/image":
+                qs = parse_qs(parts.query)
+                f = etat.carnets.carnets.fichier((qs.get("k") or [""])[0], (qs.get("i") or [""])[0], mini="m" in qs)
+                return self._envoyer(200, f.read_bytes(), "image/jpeg") if f else self._envoyer(404, b"Introuvable", "text/plain; charset=utf-8")
             if chemin == "/api/update":
                 return self._envoyer_json(200, etat.verifier_update())
             if chemin == "/api/update/verifier":
@@ -557,6 +617,8 @@ def creer_handler(etat: EtatCompagnon, port: int):
                 return self._envoyer_json(200, etat.retirer_dossier_jeux(str(body.get("path") or "")))
             if chemin == "/api/jeux/renommer":
                 return self._envoyer_json(200, etat.renommer_jeu_perso(str(body.get("key") or ""), str(body.get("title") or "")))
+            if chemin.startswith("/api/carnets/"):
+                return self._envoyer_json(200, etat.action_carnet(chemin.rsplit("/", 1)[1], body))
             if chemin == "/api/obs/tester":
                 with etat.lock:
                     cfg = dict(etat.cfg)
@@ -578,10 +640,11 @@ class Serveur(ThreadingHTTPServer):
 def boucle_detection(etat: EtatCompagnon, stop_event: threading.Event):
     while not stop_event.is_set():
         threading.Thread(target=etat.actualiser_gratuits, daemon=True).start()
-        try:
-            etat.tick_detection()
-        except Exception:
-            pass
+        for tache in (etat.tick_detection, etat.carnets.tick):
+            try:
+                tache()
+            except Exception:
+                pass
         with etat.lock:
             delai = int(etat.cfg.get("scan_interval_sec", 5))
         stop_event.wait(max(2, min(60, delai)))

@@ -22,7 +22,7 @@ function formaterMinutes(min) {
   if (m < 60) return `${m} min`;
   const h = Math.floor(m / 60);
   const r = m % 60;
-  return r ? `${h} h ${r}` : `${h} h`;
+  return r ? `${h} h ${String(r).padStart(2, "0")}` : `${h} h`;
 }
 
 function formaterChrono(sec) {
@@ -347,6 +347,7 @@ function renderEtat(data) {
   for (const id of ["obs-bloc", "btn-obs-test", "info-obs-row", "aide-obs"]) {
     el(id).hidden = !obsVisible;
   }
+  el("aide-carnets").hidden = !(data.config && data.config.carnets_ok);
   let numAide = 0;
   for (const tag of document.querySelectorAll(".aide-card:not([hidden]) .aide-tag")) {
     numAide += 1;
@@ -375,6 +376,7 @@ function renderEtat(data) {
   }
 
   renderJeux();
+  document.dispatchEvent(new CustomEvent("etat", { detail: data }));
 }
 
 function renderAuthState(cfg) {

@@ -886,3 +886,48 @@ code {
   background: var(--surface);
   color: inherit;
 }
+/* Carnets de test (0.9.0) */
+.onglets { display: flex; gap: 8px; margin-bottom: 16px; }
+.onglets .btn, .active-carnet .btn { font-size: 14px; min-height: 40px; }
+.onglet-n { margin-left: 8px; padding: 0 7px; border-radius: 99px; background: var(--ok); color: #fff; font-size: 12px; }
+.active-carnet { display: flex; gap: 8px; }
+.active-carnet[hidden], .onglets[hidden], .carnets[hidden], .layout[hidden] { display: none; }
+.carnets { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); gap: 16px; align-items: start; }
+.carnets:not(:has(> aside:not([hidden]))) { grid-template-columns: minmax(0, 1fr); }
+.carnets-total { font-size: 13px; color: var(--ink-muted); font-weight: 600; }
+.carnets-total b { color: var(--ink); font-size: 17px; }
+.carnets-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.carnets-mode p { margin: 0; flex: 1 1 260px; font-size: 13px; color: var(--ink-muted); }
+.seg { display: flex; padding: 4px; gap: 2px; border-radius: 12px; background: var(--surface-alt); }
+.seg button { border: 0; background: none; color: var(--ink-muted); font: inherit; font-size: 14px; font-weight: 700; padding: 0 16px; min-height: 36px; border-radius: 9px; cursor: pointer; }
+.seg [aria-checked="true"] { background: var(--accent); color: var(--accent-ink); }
+.seg button:focus-visible, .carnet-nom:focus-visible, .vig a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.carnets-erreur { margin: 10px 0 0; font-size: 13px; font-weight: 600; color: var(--accent); }
+.carnet { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px; margin-top: 10px; border-radius: 12px; border: 2px solid transparent; background: var(--surface-alt); }
+.carnet.is-on { border-color: var(--accent); }
+.carnet > img, .carnet-sans { width: 96px; height: 54px; object-fit: cover; border-radius: 8px; background: var(--surface); }
+.carnet-nom { display: block; max-width: 100%; border: 0; padding: 0; background: none; color: inherit; font: inherit; font-size: 15px; font-weight: 800; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.carnet-meta { font-size: 13px; color: var(--ink-muted); }
+.carnet-etats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.carnet-etats > * { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--surface); color: var(--ink-muted); text-decoration: none; }
+.carnet-etats .is-ok { background: color-mix(in srgb, var(--ok) 26%, transparent); color: var(--ink); }
+.carnet-droite { display: grid; justify-items: end; gap: 8px; }
+.carnet-droite strong { font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.carnet-alerte { grid-column: 1 / -1; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--ok) 20%, transparent); font-size: 14px; font-weight: 700; }
+#carnet-ouvert > h2 { margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fil { display: grid; gap: 14px; margin-top: 14px; max-height: 56vh; overflow: auto; }
+.fil article { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 10px; font-size: 14px; }
+.fil time { font-size: 12px; font-weight: 700; color: var(--ink-muted); padding-top: 2px; font-variant-numeric: tabular-nums; }
+.fil p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.fil em { font-style: normal; font-size: 12px; font-weight: 700; padding: 1px 7px; margin-left: 6px; border-radius: 6px; background: var(--surface-alt); color: var(--ink-muted); }
+.vig { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.vig img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; display: block; }
+.carnet-pied { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1.5px solid var(--border); }
+.carnet-pied label { display: flex; gap: 8px; align-items: center; min-height: 40px; font-size: 14px; font-weight: 600; }
+.carnet-pied input { width: 18px; height: 18px; accent-color: var(--accent); }
+.raccourcis { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 10px; }
+.raccourcis .field { flex: 1 1 140px; margin: 0; }
+.vider-dialog { max-width: 420px; }
+.vider-dialog .aide-foot { display: flex; justify-content: flex-end; gap: 10px; }
+.vider-dialog p { margin: 0 0 16px; font-size: 14px; }
+@media (max-width: 960px) { .carnets { grid-template-columns: minmax(0, 1fr); } }

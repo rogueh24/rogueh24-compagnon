@@ -49,9 +49,12 @@ def _executer_self_test(port: int) -> int:
         if not data.get("ok") or int(data.get("total", -1)) < 0:
             print(f"SELF_TEST_FAIL payload={data}")
             return 1
+        import tkinter  # la note rapide en jeu : doit être dans le .exe
+        from PIL import ImageGrab, ImageTk  # noqa: F401
+        tkinter.Tcl()
         print(f"SELF_TEST_OK url={url} total={data['total']} counts={data.get('counts')} tests_count={data.get('tests_count')}")
         return 0
-    except (URLError, OSError, ValueError) as err:
+    except (URLError, OSError, ValueError, ImportError, RuntimeError) as err:
         print(f"SELF_TEST_FAIL request: {err}")
         return 1
     finally:
@@ -100,6 +103,7 @@ def main() -> int:
             return 0
         return 1
 
+    etat.demarrer_fenetre_jeu()
     quitter_demande = threading.Event()
     fenetre_ref = {"window": None}
     icone_ref = {"icon": None}

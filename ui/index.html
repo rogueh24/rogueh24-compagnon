@@ -30,6 +30,10 @@
         <strong id="active-title">Aucun jeu en cours détecté</strong>
         <span id="active-meta">Surveillance locale des launchers Steam, Epic, GOG et Playnite</span>
       </div>
+      <div class="active-carnet" id="active-carnet" hidden>
+        <button type="button" id="btn-capture" class="btn btn-sec">Capture</button>
+        <button type="button" id="btn-note" class="btn btn-sec">Note</button>
+      </div>
       <div class="active-timer" id="active-timer">00:00</div>
     </section>
 
@@ -38,6 +42,11 @@
       <button id="btn-update-install" class="btn btn-pri btn-sm" type="button" hidden>Mettre à jour et relancer</button>
       <a id="update-link" class="btn btn-sec btn-sm" href="https://github.com/rogueh24/rogueh24-compagnon/releases/latest" target="_blank" rel="noopener noreferrer">Télécharger</a>
     </div>
+
+    <nav class="onglets" id="onglets" aria-label="Écrans" hidden>
+      <button type="button" class="btn btn-pri" data-vue="biblio" aria-pressed="true">Bibliothèque</button>
+      <button type="button" class="btn btn-sec" data-vue="carnets" aria-pressed="false">Carnets<span class="onglet-n" id="onglet-n" hidden></span></button>
+    </nav>
 
     <section class="stats-grid" aria-label="Compteurs par boutique">
       <div class="stat-card">
@@ -76,7 +85,35 @@
       <div id="free-list" class="free-list"></div>
     </section>
 
-    <main class="layout">
+    <main class="carnets" id="vue-carnets" hidden>
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Carnets</h2>
+          <span class="carnets-total" id="carnets-total"></span>
+        </div>
+        <div class="carnets-mode">
+          <div class="seg" role="radiogroup" aria-label="Mode des captures">
+            <button type="button" role="radio" data-auto="" aria-checked="true">Manuel</button>
+            <button type="button" role="radio" data-auto="1" aria-checked="false">Automatique</button>
+          </div>
+          <p id="carnets-aide"></p>
+        </div>
+        <p class="carnets-erreur" id="carnets-erreur" role="status" hidden></p>
+        <div id="carnets-liste"></div>
+        <details class="advanced-auth">
+          <summary>Raccourcis en jeu</summary>
+          <form class="raccourcis" id="form-raccourcis" autocomplete="off">
+            <label class="field"><span>Capture</span><input id="rac-capture" type="text" readonly></label>
+            <label class="field"><span>Note</span><input id="rac-note" type="text" readonly></label>
+            <button type="submit" class="btn btn-pri">Enregistrer</button>
+          </form>
+          <p class="carnets-erreur" id="rac-refuses" hidden></p>
+        </details>
+      </section>
+      <aside class="panel" id="carnet-ouvert" hidden></aside>
+    </main>
+
+    <main class="layout" id="vue-biblio">
       <section class="panel panel-games">
         <div class="panel-head">
           <h2>Bibliothèque PC</h2>
@@ -230,6 +267,13 @@
           <p>Les jeux déjà dans votre backlog en ligne reçoivent le statut « En cours / Terminé » et votre temps de jeu cumulé.</p>
         </div>
       </div>
+      <div class="aide-card" id="aide-carnets" hidden>
+        <span class="aide-tag">4</span>
+        <div>
+          <h3>Carnets</h3>
+          <p>En jeu, un raccourci garde une capture ou une note. En automatique, l’IA s’en charge. « Écrire le test » les envoie au Studio.</p>
+        </div>
+      </div>
       <div class="aide-card" id="aide-obs" hidden>
         <span class="aide-tag">4</span>
         <div>
@@ -250,6 +294,16 @@
     </div>
   </dialog>
 
+  <dialog id="vider-dialog" class="aide-dialog vider-dialog" aria-labelledby="vider-titre">
+    <h2 id="vider-titre"></h2>
+    <p id="vider-texte"></p>
+    <div class="aide-foot">
+      <button type="button" id="vider-non" class="btn btn-sec">Annuler</button>
+      <button type="button" id="vider-oui" class="btn btn-pri">Vider</button>
+    </div>
+  </dialog>
+
   <script src="/ui/app.js"></script>
+  <script src="/ui/carnets.js"></script>
 </body>
 </html>

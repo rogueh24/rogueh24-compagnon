@@ -177,7 +177,7 @@ def _headers_auth(cfg: dict) -> dict[str, str]:
     }
 
 
-def _appel_rest(cfg: dict, methode: str, chemin: str, corps: dict | None = None) -> dict:
+def _appel_rest(cfg: dict, methode: str, chemin: str, corps: dict | None = None, delai: int = 20) -> dict:
     site_url = str(cfg.get("site_url") or "").rstrip("/")
     ok, msg = verifier_url_securisee(site_url)
     if not ok:
@@ -191,7 +191,7 @@ def _appel_rest(cfg: dict, methode: str, chemin: str, corps: dict | None = None)
     data = json.dumps(corps).encode("utf-8") if corps is not None else None
     req = Request(url, data=data, headers=_headers_auth(cfg), method=methode)
     try:
-        with urlopen(req, context=SSL_CTX, timeout=20) as resp:
+        with urlopen(req, context=SSL_CTX, timeout=delai) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             return json.loads(raw)
     except HTTPError as err:
@@ -208,6 +208,19 @@ def _appel_rest(cfg: dict, methode: str, chemin: str, corps: dict | None = None)
 
 def ping(cfg: dict) -> dict:
     return _appel_rest(cfg, "GET", "/compagnon/ping")
+
+
+def envoyer_carnets(cfg: dict, carnets: list[dict], vides: list[str]) -> dict:
+    return _appel_rest(cfg, "POST", "/compagnon/carnets", {"carnets": carnets, "vides": vides})
+
+
+def envoyer_capture(cfg: dict, cle: str, ident: str, image_b64: str) -> dict:
+    return _appel_rest(cfg, "POST", "/compagnon/carnets/image", {"key": cle, "id": ident, "image": image_b64})
+
+
+def regarder_capture(cfg: dict, titre: str, image_b64: str, deja: list[str]) -> dict:
+    """Mode automatique : l'IA du site garde ou écarte la capture, et l'annote."""
+    return _appel_rest(cfg, "POST", "/compagnon/carnets/regard", {"title": titre, "image": image_b64, "deja": deja}, delai=60)
 
 
 def revoquer_token(cfg: dict) -> dict:

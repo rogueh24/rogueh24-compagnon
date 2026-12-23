@@ -3,6 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
@@ -696,6 +697,87 @@ class TestJeuxGratuitsV08(unittest.TestCase):
             with patch.object(serveur, "charger_gratuits", return_value=None):
                 etat.actualiser_gratuits()
             self.assertEqual(len(etat.etat_json()["free_games"]), 1)
+
+
+class TestCarnets(unittest.TestCase):
+    JEU = {"key": "steam:391220", "title": "Rise of the Tomb Raider", "store": "steam", "steam_appid": 391220}
+
+    def setUp(self):
+        from PIL import Image
+        import carnet
+        self.carnet, self.tmp = carnet, tempfile.TemporaryDirectory()
+        self.c = carnet.Carnets(Path(self.tmp.name) / "carnets")
+        self.img = Image.radial_gradient("L").resize((3840, 2160)).convert("RGB")
+        self.etat = serveur.EtatCompagnon()
+        self.etat.cfg = {**config.DEFAUT_CONFIG, "carnets_ok": True}
+        self.g = carnet.Gestion(self.etat, self.c)
+        self.etat.carnets = self.g
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_capture_note_place_et_fichiers(self):
+        from PIL import Image
+        self.c.ajouter_note(self.JEU, 100, "  La caméra se perd  ")
+        c = self.c.ajouter_capture(self.JEU, 90, self.img)
+        self.assertEqual((c["minutes"], c["notes"][0]["text"]), (100, "La caméra se perd"))
+        f = self.c.fichier(self.JEU["key"], c["captures"][0]["id"])
+        with Image.open(f) as i:
+            self.assertEqual(i.size, (2560, 1440))
+        self.assertGreater(self.c.lister()[0]["octets"], f.stat().st_size)
+        self.assertIsNone(self.c.fichier(self.JEU["key"], "../carnet"))
+        with self.assertRaises(ValueError):
+            self.c.ajouter_note(self.JEU, 1, "  ")
+
+    def test_alerte_vider(self):
+        a = self.carnet.a_vider
+        self.assertFalse(a({"etat": {"test": "publie", "short": "", "short_suivi": True}}))
+        self.assertFalse(a({"etat": {"test": "brouillon", "short": "https://x"}}))
+        self.assertTrue(a({"etat": {"test": "publie", "short": "https://x", "short_suivi": True}}))
+        self.assertTrue(a({"no_short": True, "etat": {"test": "publie"}}))
+        self.assertTrue(a({"etat": {"test": "publie", "short_suivi": False}}))
+
+    def test_vider_corbeille_refusee_ne_perd_rien(self):
+        self.c.ajouter_note(self.JEU, 1, "x")
+        with mock.patch.object(self.carnet.capture, "vers_corbeille", return_value=False):
+            self.assertFalse(self.c.vider(self.JEU["key"]))
+        self.assertEqual((len(self.c.lister()), self.c.vides()), (1, []))
+
+    def test_synchro_envoie_ce_qui_manque_et_oublie_les_vides(self):
+        ident = self.c.ajouter_capture(self.JEU, 5, self.img)["captures"][0]["id"]
+        self.c.noter_vides(["steam:1"])
+        etats = {self.JEU["key"]: {"test": "", "short": "", "short_suivi": True, "manque": [ident, "../../secret"]}}
+        with mock.patch.object(self.carnet, "envoyer_carnets", return_value={"ok": True, "etats": etats, "studio": "https://rogueh24.fr/wp-admin/x"}) as env, \
+                mock.patch.object(self.carnet, "envoyer_capture", return_value={"ok": True}) as cap:
+            self.assertTrue(self.g.synchroniser()["ok"])
+        self.assertEqual(env.call_args.args[2], ["steam:1"])
+        self.assertEqual([x.args[2] for x in cap.call_args_list], [ident])
+        self.assertEqual(self.c.vides(), [])
+        self.assertTrue(self.g.lien_studio())
+        self.g.studio = "https://mechant.fr/wp-admin/x"
+        self.assertEqual(self.g.lien_studio(), "")
+
+    def test_mode_automatique(self):
+        self.etat.suiveur.active_game, self.etat.suiveur.active_key = self.JEU, self.JEU["key"]
+        autre = self.img.rotate(180).crop((0, 0, 1920, 1080))
+        with mock.patch.object(self.carnet.capture, "capturer", side_effect=[self.img, self.img, autre, autre]) as cap, \
+                mock.patch.object(self.carnet, "regarder_capture", side_effect=[{"ia": True, "garder": True, "note": "Une grotte."}, {"ia": True, "garder": False}, {"ok": False}]):
+            self.assertEqual([self.g.regard_auto() for _ in range(4)], ["gardée", "semblable", "écartée", "gardée"])
+        self.assertFalse(cap.call_args.kwargs["ramener"])
+        c = self.c.lire(self.JEU["key"])
+        self.assertEqual((len(c["captures"]), [n["ia"] for n in c["notes"]]), (2, [True]))
+
+    def test_sans_droit_rien(self):
+        self.etat.cfg["carnets_ok"] = False
+        self.assertFalse(self.etat.action_carnet("capture", {})["ok"])
+        self.assertEqual(self.etat.carnets_json()["carnets"], [])
+
+    def test_raccourcis(self):
+        from fenetre_jeu import lire_raccourci
+        self.assertEqual(lire_raccourci("alt+ctrl+c")[2], "Ctrl+Alt+C")
+        self.assertEqual(lire_raccourci("F9"), (0, 120, "F9"))
+        for mauvais in ("", "a", "Maj+A", "Ctrl+", "Ctrl+Ctrl+A", "Ctrl+Suppr"):
+            self.assertIsNone(lire_raccourci(mauvais), mauvais)
 
 
 if __name__ == "__main__":
