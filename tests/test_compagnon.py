@@ -333,6 +333,16 @@ class TestAuthNavigateurV04(unittest.TestCase):
                     self.assertEqual(et["config"]["auth_user"], "RoguehTest")
                     self.assertNotIn("auth_token", et["config"])
 
+                    # Autre nom d'hôte (DNS rebinding) -> 403 ; localhost accepté
+                    for hote, attendu in ((f"pirate.example:{port}", 403), (f"localhost:{port}", 200)):
+                        rq = urllib.request.Request(f"{origin}/api/etat", headers={"Host": hote})
+                        try:
+                            with urllib.request.urlopen(rq, timeout=5) as r:
+                                code, cadre = r.status, r.headers["X-Frame-Options"]
+                        except urllib.error.HTTPError as e:
+                            code, cadre = e.code, e.headers["X-Frame-Options"]
+                        self.assertEqual((code, cadre), (attendu, "DENY"))
+
                     # Déconnexion -> jeton effacé
                     req_out = urllib.request.Request(
                         f"{origin}/api/auth/logout",

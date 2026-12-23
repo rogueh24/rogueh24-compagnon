@@ -11,7 +11,7 @@
 ## Règles
 
 1. **Aucun secret dans ce dépôt** : la configuration et le Mot de passe d'application vivent dans `%APPDATA%\Rogueh24Compagnon\config.json` (hors git). Ne jamais les afficher ni les journaliser.
-2. **Sécurité réseau** : le serveur embarqué écoute uniquement sur `127.0.0.1:8772`, vérifie l'en-tête `Origin` sur chaque `POST`, et refuse l'envoi du Mot de passe d'application en HTTP non chiffré hors `localhost`/`127.0.0.1`.
+2. **Sécurité réseau** : le serveur embarqué écoute uniquement sur `127.0.0.1:8772`, vérifie l'en-tête `Origin` sur chaque `POST`, refuse tout en-tête `Host` autre que `127.0.0.1`/`localhost` (DNS rebinding, 23/12/2026, pas encore dans une version publiée), et refuse l'envoi du Mot de passe d'application en HTTP non chiffré hors `localhost`/`127.0.0.1`.
 3. **Zéro `innerHTML`** sur des données dynamiques dans l'interface web (`textContent` / `createElement` uniquement).
 4. **Outils gratuits** : pas de dépendance payante. Ne jamais commiter `.venv-build/`, `build/`, `dist/`, `*.exe`.
 5. Répondre **en français**, simplement.

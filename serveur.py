@@ -429,7 +429,8 @@ class EtatCompagnon:
 
 
 def creer_handler(etat: EtatCompagnon, port: int):
-    origines = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+    hotes = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    origines = {f"http://{h}" for h in hotes}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
@@ -439,6 +440,8 @@ def creer_handler(etat: EtatCompagnon, port: int):
             self.send_response(code)
             self.send_header("Content-Type", type_)
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
             self.send_header("Content-Length", str(len(corps)))
             self.end_headers()
             self.wfile.write(corps)
@@ -446,7 +449,16 @@ def creer_handler(etat: EtatCompagnon, port: int):
         def _envoyer_json(self, code: int, obj: dict):
             self._envoyer(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
 
+        def _hote_refuse(self) -> bool:
+            """Un site dont le nom de domaine pointe vers 127.0.0.1 (DNS rebinding) ne doit rien lire ici."""
+            if (self.headers.get("Host") or "").lower() in hotes:
+                return False
+            self._envoyer(403, b"Refuse", "text/plain; charset=utf-8")
+            return True
+
         def do_GET(self):
+            if self._hote_refuse():
+                return
             parts = urlsplit(self.path)
             chemin = parts.path
             if chemin == "/auth/callback":
@@ -497,6 +509,8 @@ def creer_handler(etat: EtatCompagnon, port: int):
             self._envoyer(200, f.read_bytes(), TYPES.get(f.suffix, "application/octet-stream"))
 
         def do_POST(self):
+            if self._hote_refuse():
+                return
             origine = self.headers.get("Origin")
             if origine not in origines:
                 return self._envoyer_json(403, {"ok": False, "error": "Origine refusée."})
