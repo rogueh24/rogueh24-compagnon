@@ -849,7 +849,7 @@ class TestObsRendLaMain(unittest.TestCase):
         appels = []
         actif = {"title": "Valor Mortis"}
         with patch.object(serveur, "mettre_a_jour_jeu_obs", lambda url, t: appels.append(t) or {"ok": True}), \
-             patch.object(etat.suiveur, "mettre_a_jour", lambda jeux: (actif["title"] and {"title": actif["title"]}, None)):
+             patch.object(etat.suiveur, "mettre_a_jour", lambda jeux, chemins=None: (actif["title"] and {"title": actif["title"]}, None)):
             etat.tick_detection()
             actif["title"] = None
             etat.tick_detection()
@@ -907,6 +907,42 @@ class TestDossiersPersoV07(unittest.TestCase):
             exe = str(Path(tmp) / "Valor.Mortis.v1.2-GOG" / "bin" / "Game.exe")
             res = detecteur.identifier_jeu_actif([exe], jeux)
         self.assertEqual(res["game"]["title"], "Valor Mortis")
+
+    def test_jeu_installe_apres_le_demarrage_detecte_seul(self):
+        """24/12/2026 : il fallait relancer un scan à la main après chaque installation."""
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as appdata:
+            bureau, exe = r"C:\Windows\explorer.exe", str(Path(tmp) / "Nouveau Jeu" / "Game.exe")
+            procs, scans, heure = [bureau], [], [1000.0]
+            def faux_scan(**k):
+                scans.append(1)
+                jeux = scanner.scanner_dossiers_perso([tmp])
+                return {"games": jeux, "counts": {}}
+            with patch.dict("os.environ", {"APPDATA": appdata}), patch.object(serveur, "charger_index_tests", lambda *a, **k: {}), \
+                 patch.object(serveur, "scanner_tout", faux_scan), patch.object(serveur, "lister_processus_windows", lambda: list(procs)), \
+                 patch.object(serveur, "mettre_a_jour_jeu_obs", lambda *a: {}), patch.object(serveur.time, "time", lambda: heure[0]):
+                etat = serveur.EtatCompagnon()
+                etat.cfg = {**config.DEFAUT_CONFIG, "obs_bridge": False, "auto_sync": False}
+                etat.scanner()
+                def tour(secondes):
+                    heure[0] += secondes
+                    etat.tick_detection()
+                    return len(scans)
+                self.assertEqual([tour(5), tour(5), tour(5)], [1, 1, 1])  # rien de neuf : pas de scan
+                Path(exe).parent.mkdir()
+                Path(exe).write_bytes(b"MZ")
+                procs.append(exe)
+                self.assertEqual(tour(5), 2)
+                self.assertEqual(etat.suiveur.active_game["title"], "Nouveau Jeu")
+                procs.append(r"D:\Outil\outil.exe")
+                self.assertEqual(tour(400), 2)  # en pleine partie : jamais de scan
+                procs.remove(exe)
+                self.assertEqual([tour(5), tour(5)], [2, 3])  # partie finie : le scan en attente part
+                self.assertEqual([tour(200), tour(101)], [3, 4])  # et toutes les 5 min
+                with patch.object(serveur, "scanner_tout", side_effect=OSError):
+                    procs.append(exe)
+                    tour(400)
+                self.assertEqual(etat.suiveur.active_game["title"], "Nouveau Jeu")  # scan raté : la détection continue
 
     def test_deux_copies_du_meme_jeu_restent_detectees(self):
         a = {"key": "perso:a", "store": "perso", "store_id": "a", "title": "Valor Mortis", "install_dir": r"C:\Games\Valor Mortis"}

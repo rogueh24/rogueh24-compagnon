@@ -44,7 +44,7 @@ from config import (
     sauvegarder_historique,
     sauvegarder_sessions,
 )
-from detecteur import SuiveurSession
+from detecteur import SuiveurSession, lister_processus_windows
 from fenetre_jeu import FenetreJeu, lire_raccourci
 from pont_obs import dock_repond, mettre_a_jour_jeu_obs
 from scanner import scanner_tout
@@ -99,6 +99,9 @@ class EtatCompagnon:
         self.compteurs: dict = {"steam": 0, "epic": 0, "gog": 0, "playnite": 0, "xbox": 0, "ubisoft": 0, "ea": 0, "perso": 0}
         self.index_tests: dict = {}
         self.last_scan: int = 0
+        self.exe_vus: set[str] | None = None
+        self.scan_demande: bool = False
+        self.scan_essaye_a: float = 0.0
         self.last_sync: dict | None = None
         self.last_obs: dict | None = None
         self.obs_dernier_titre: str | None = None
@@ -258,11 +261,33 @@ class EtatCompagnon:
             with self.lock:
                 self.gratuits = offres
 
+    def relire_si_besoin(self, chemins: list[str]) -> None:
+        """Un jeu installé après le démarrage est trouvé seul : on relit la bibliothèque (0,6 s) dès qu'un programme
+        inconnu se lance, sinon toutes les 5 min. Jamais pendant une partie, ni avant le premier scan."""
+        windows = os.environ.get("SystemRoot", "C:\\Windows").lower() + "\\"
+        exes = {c.lower() for c in chemins if not c.lower().startswith(windows)}
+        if self.exe_vus is None:
+            self.exe_vus = exes
+            return
+        self.scan_demande = self.scan_demande or bool(exes - self.exe_vus)
+        self.exe_vus |= exes
+        age = time.time() - max(self.last_scan, self.scan_essaye_a)
+        if not self.last_scan or self.suiveur.active_key or age < 10 or not (self.scan_demande or age >= 300):
+            return
+        self.scan_demande = False
+        self.scan_essaye_a = time.time()
+        try:
+            self.scanner()
+        except Exception:  # un scan raté ne doit pas arrêter la détection ; prochain essai dans 5 min
+            pass
+
     def tick_detection(self) -> None:
+        chemins = lister_processus_windows()
+        self.relire_si_besoin(chemins)
         with self.lock:
             jeux = list(self.jeux)
             cfg = dict(self.cfg)
-            actif, terminee = self.suiveur.mettre_a_jour(jeux)
+            actif, terminee = self.suiveur.mettre_a_jour(jeux, chemins)
             if terminee and terminee["minutes"] > 0:
                 cle = terminee["key"]
                 self.sessions[cle] = int(self.sessions.get(cle, 0)) + int(terminee["minutes"])

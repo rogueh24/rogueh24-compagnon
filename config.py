@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-APP_VERSION = "0.9.0"
+APP_VERSION = "0.9.1"
 MAX_HISTORIQUE = 200
 
 DEFAUT_CONFIG = {
