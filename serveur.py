@@ -117,6 +117,7 @@ class EtatCompagnon:
         self.port: int = PORT_DEFAUT
         # Ouvre le sélecteur de dossier Windows ; remplacé par la fenêtre native dans app_desktop.
         self.choisir_dossier = choisir_dossier_tk
+        self.ouvrir = lambda: None  # montre la fenêtre du Compagnon ; posé par app_desktop
         self.carnets = carnet.Gestion(self)
 
     def demarrer_fenetre_jeu(self) -> None:
@@ -133,7 +134,8 @@ class EtatCompagnon:
         g = self.carnets
         if not g.actif():
             return {"ok": True, "carnets": []}
-        return {"ok": True, "carnets": g.carnets.lister(), "erreur": g.erreur, "ia": g.ia, "regard": g.regard, "refuses": g.fenetre.refuses if g.fenetre else []}
+        ouvrir, g.a_ouvrir = g.a_ouvrir, ""  # une seule fois
+        return {"ok": True, "ouvrir": ouvrir, "carnets": g.carnets.lister(), "erreur": g.erreur, "ia": g.ia, "regard": g.regard, "refuses": g.fenetre.refuses if g.fenetre else []}
 
     def action_carnet(self, action: str, body: dict) -> dict:
         g, cle = self.carnets, str(body.get("key") or "")
@@ -151,6 +153,10 @@ class EtatCompagnon:
             if not all(r) or r[0][:2] == r[1][:2]:
                 return {"ok": False, "error": "Deux raccourcis différents, par exemple Ctrl+Alt+C et Ctrl+Alt+N."}
             self.poser_config(raccourci_capture=r[0][2], raccourci_note=r[1][2])
+            return self.carnets_json()
+        if action == "repondre":
+            if not g.repondre(cle, str(body.get("q") or ""), body.get("texte")):
+                return {"ok": False, "error": "Cette question n'est plus là."}
             return self.carnets_json()
         if action == "short":
             g.carnets.changer(cle, no_short=bool(body.get("no_short")), modifie=time.time())

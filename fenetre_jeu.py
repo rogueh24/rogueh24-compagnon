@@ -53,8 +53,8 @@ class FenetreJeu:
     def ecouter(self, oui: bool) -> None:
         self.voulu = oui
 
-    def annoncer(self, titre: str, texte: str, img=None) -> None:
-        self.file.put(("annonce", titre, texte, img))
+    def annoncer(self, titre: str, texte: str, img=None, clic=None) -> None:
+        self.file.put(("annonce", titre, texte, img, clic))
 
     def demander_note(self, minutes: int, garder) -> None:
         self.file.put(("note", minutes, garder, U32.GetForegroundWindow()))
@@ -136,21 +136,21 @@ class FenetreJeu:
     def _texte(self, parent, texte: str, taille: int, couleur=TXT, gras=False, **k):
         return self.tk.Label(parent, text=texte, bg=k.pop("bg", FOND), fg=couleur, font=("Segoe UI", -self._p(taille), "bold" if gras else "normal"), **k)
 
-    def _montrer(self, f, actif: bool) -> None:
+    def _montrer(self, f, actif: bool, souris: bool = False) -> None:
         f.update_idletasks()
         x, y, l = self.coin
         f.geometry(f"{l}x{f.winfo_reqheight()}+{x}+{y}")
         f.update_idletasks()
         h = wintypes.HWND(int(f.wm_frame(), 16))
-        if not actif:  # WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED : ne prend ni le clavier ni la souris
-            U32.SetWindowLongW(h, -20, U32.GetWindowLongW(h, -20) | 0x08000000 | 0x20 | 0x80000)
+        if not actif:  # WS_EX_NOACTIVATE | WS_EX_LAYERED, et WS_EX_TRANSPARENT sauf si elle se clique : ne prend pas le clavier
+            U32.SetWindowLongW(h, -20, U32.GetWindowLongW(h, -20) | 0x08000000 | 0x80000 | (0 if souris else 0x20))
             f.attributes("-alpha", 0.97)
         U32.SetWindowDisplayAffinity(h, 0x11)  # invisible dans les captures
         coins = ctypes.c_int(2)
         ctypes.windll.dwmapi.DwmSetWindowAttribute(h, 33, ctypes.byref(coins), 4)
         f.deiconify()
 
-    def _annonce(self, titre: str, texte: str, img) -> None:
+    def _annonce(self, titre: str, texte: str, img, clic=None) -> None:
         if self.cadre and not self.fin:  # une note est en cours d'écriture : on ne la remplace pas
             return
         f, d = self._fenetre(380)
@@ -160,12 +160,23 @@ class FenetreJeu:
             v.thumbnail((self._p(112), self._p(63)))
             f.vignette = ImageTk.PhotoImage(v, master=f)
             self.tk.Label(d, image=f.vignette, bg=FOND, bd=0).pack(side="left", padx=(0, self._p(14)))
+        if clic:  # elle reste plus longtemps : une croix la ferme
+            x = self._texte(d, "✕", 16, DOUX, cursor="hand2", padx=self._p(10), pady=self._p(6))
+            x.pack(side="right", anchor="n")
+            x.bind("<Button-1>", lambda _: self._fermer())
         c = self.tk.Frame(d, bg=FOND)
         c.pack(side="left", fill="x", expand=True)
         self._texte(c, titre, 16, gras=True, anchor="w").pack(fill="x")
-        self._texte(c, texte, 14, DOUX, anchor="w", justify="left", wraplength=self._p(210 if img is not None else 330)).pack(fill="x")
-        self._montrer(f, False)
-        self.fin = time.time() + (2.2 if img is not None else 5)
+        self._texte(c, texte, 14, DOUX, anchor="w", justify="left", wraplength=self._p(210 if img is not None else 290 if clic else 330)).pack(fill="x")
+        if clic:
+            def ouvrir(_):
+                self._fermer()
+                threading.Thread(target=clic, daemon=True).start()
+            for w in (d, c, *c.winfo_children()):
+                w.configure(cursor="hand2")
+                w.bind("<Button-1>", ouvrir)
+        self._montrer(f, False, bool(clic))
+        self.fin = time.time() + (30 if clic else 2.2 if img is not None else 5)
 
     def _note(self, minutes: int, garder, jeu_hwnd) -> None:
         f, d = self._fenetre(400)

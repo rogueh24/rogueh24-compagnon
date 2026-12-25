@@ -2,6 +2,7 @@
 import json
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -805,6 +806,42 @@ class TestCarnets(unittest.TestCase):
         sombre.paste((60, 60, 90), (200, 100, 320, 220))
         self.assertFalse(vide(sombre))
         self.assertTrue(vide(Image.new("RGB", (640, 360))))
+
+    def test_questions_a_la_fin_de_la_partie(self):
+        cle = self.JEU["key"]
+        for i, t in enumerate(("Une grotte", "Un boss", "Un pont")):
+            self.c.ajouter_note(self.JEU, 10 * i, t)
+        q = [{"q": "Le boss ?", "play": 10}, {"q": "Le pont ?", "play": 20}, {"q": 5}, "x"]
+        self.g.fenetre, ouvert = mock.Mock(), []
+        self.etat.ouvrir = lambda: ouvert.append(1)
+        with mock.patch.object(self.carnet, "envoyer_carnets", return_value={"ok": True, "etats": {}}), \
+                mock.patch.object(self.carnet, "demander_questions", return_value={"ok": True, "questions": q}) as dem:
+            self.assertEqual([self.g.questionner(cle), self.g.questionner(cle)], [2, 0])  # mêmes questions : pas deux annonces
+            self.assertEqual(self.g.fenetre.annoncer.call_count, 1)
+            self.g.fenetre.annoncer.call_args.kwargs["clic"]()
+            self.assertEqual((ouvert, self.etat.carnets_json()["ouvrir"], self.etat.carnets_json()["ouvrir"]), ([1], cle, ""))
+            r = self.etat.action_carnet("repondre", {"key": cle, "q": "Le boss ?", "texte": " Trois essais. "})
+            c = r["carnets"][0]
+            self.assertEqual((c["questions"], c["notes"][-1]["text"], c["notes"][-1]["play"], c["notes"][-1]["ia"]), ([{"q": "Le pont ?", "play": 20}], "Le boss ? Trois essais.", 10, False))
+            self.assertFalse(self.etat.action_carnet("repondre", {"key": cle, "q": "Le boss ?", "texte": "encore"})["ok"])
+            self.assertFalse(self.etat.action_carnet("repondre", {"key": cle, "q": "Le pont ?", "texte": "  "})["ok"])
+            self.assertEqual((self.g.questionner(cle), len(self.c.lire(cle)["questions"])), (0, 1))  # une question répondue ne revient pas
+            dem.return_value = {"ok": False, "status": 404}  # site plus ancien : ce qui est là reste
+            self.assertEqual((self.g.questionner(cle), len(self.c.lire(cle)["questions"])), (0, 1))
+            self.c.changer(cle, etat={"test": "publie"})
+            n = dem.call_count
+            self.g.questionner(cle)
+            self.assertEqual(dem.call_count, n)
+
+    def test_fin_de_partie_vue_une_fois(self):
+        self.g.dernier_droit = self.g.derniere_sync = time.time()
+        vus = []
+        with mock.patch.object(self.g, "questionner", side_effect=vus.append):
+            for jeu in ({"key": "a"}, {"key": "a"}, None, None, {"key": "b"}, {"key": "c"}):
+                with mock.patch.object(self.g, "jeu_en_cours", return_value=(jeu, 1) if jeu else None):
+                    self.g.tick()
+            time.sleep(0.2)
+        self.assertEqual(vus, ["a", "b"])
 
     def test_temps_boutique_pas_compte_deux_fois(self):
         self.assertEqual(config.minutes_jouees({"key": "steam:1", "playtime_minutes": 121}, {"steam:1": 121}), 121)

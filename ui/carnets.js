@@ -6,6 +6,7 @@
   let vue = "biblio";
   let dessin = "";
   let raccourcisLus = false;
+  const brouillons = new Map(); // réponses en cours : l'écran se redessine pendant la frappe
 
   const creer = (balise, classe, texte) => {
     const n = document.createElement(balise);
@@ -42,6 +43,7 @@
     };
     if (e.test === "publie") ajouter("Test publié", e.test_url);
     else ajouter(e.test === "brouillon" ? "Test en brouillon" : "Test à écrire");
+    if ((c.questions || []).length) ajouter(pluriel(c.questions.length, "question"));
     if (e.short) ajouter("Short publié", e.short);
     else ajouter(c.no_short ? "Pas de short" : "Short à venir");
     return boite;
@@ -77,14 +79,59 @@
     return d;
   }
 
+  /* La partie est finie : ce que seul le joueur sait. Une réponse devient une note du carnet. */
+  function questions(c) {
+    const boite = creer("div", "questions");
+    boite.appendChild(creer("h3", "", "Votre partie"));
+    for (const x of c.questions) {
+      const f = creer("form");
+      const cap = c.captures.find((y) => y.play === x.play);
+      if (cap) {
+        const i = creer("img");
+        i.src = image(c, cap.id, true);
+        i.alt = "";
+        f.appendChild(i);
+      }
+      const l = creer("label");
+      const q = creer("span", "", x.q.replace(/ (?=[?!:;»])/g, "\u00a0").replace(/« /g, "«\u00a0"));
+      q.append(" ", creer("small", "", duree(x.play)));
+      const champ = creer("input");
+      champ.type = "text";
+      champ.maxLength = 400;
+      champ.dataset.q = x.q;
+      champ.value = brouillons.get(x.q) || "";
+      l.append(q, champ);
+      const b = creer("button", "btn btn-sec", "Garder");
+      b.disabled = !champ.value.trim();
+      champ.addEventListener("input", () => { brouillons.set(x.q, champ.value); b.disabled = !champ.value.trim(); });
+      f.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        if (!champ.value.trim() || b.dataset.envoi) return;
+        b.dataset.envoi = "1";
+        const r = await apiPost("/api/carnets/repondre", { key: c.key, q: x.q, texte: champ.value });
+        delete b.dataset.envoi;
+        if (r.ok) brouillons.delete(x.q);
+        if (!recevoir(r)) return;
+        afficherToast("Réponse gardée dans vos notes.");
+        const suivant = el("carnet-ouvert").querySelector(".questions input");
+        if (suivant) suivant.focus();
+      });
+      f.append(l, b);
+      boite.appendChild(f);
+    }
+    return boite;
+  }
+
   function detail(c) {
     const a = el("carnet-ouvert");
+    const enCours = document.activeElement && document.activeElement.dataset.q;
     a.hidden = !c;
     a.textContent = "";
     if (!c) return;
     const h = creer("h2", "", c.title);
     h.title = c.title;
     a.append(h, creer("span", "carnet-meta", `${duree(c.minutes)}, ${poids(c.octets)}`));
+    if ((c.questions || []).length) a.appendChild(questions(c));
     // Notes et captures d'une même minute de jeu vont ensemble, du plus récent au plus ancien.
     const moments = new Map();
     for (const n of c.notes) (moments.get(n.play) || moments.set(n.play, { n: [], c: [] }).get(n.play)).n.push(n);
@@ -138,6 +185,7 @@
       pied.appendChild(b);
     }
     a.append(fil, pied);
+    if (enCours) [...a.querySelectorAll("[data-q]")].find((x) => x.dataset.q === enCours)?.focus();
   }
 
   function rendre(forcer) {
@@ -176,6 +224,7 @@
       const dit = { gardée: "image gardée", écartée: "image écartée par l'IA", semblable: "même image que la précédente", plein: "60 images gardées, c'est le maximum", erreur: "échec" };
       dernier.textContent = `Dernier regard à ${new Date(g.at * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}, ${g.title} : ${dit[g.quoi] || g.quoi.replace(/^rien : /, "")}`.replace(/\.?$/, ".");
     }
+    if (r.ouvrir) { ouvert = r.ouvrir; if (vue !== "carnets") montrer("carnets"); }
     rendre(false);
     return true;
   }
@@ -225,6 +274,7 @@
     });
   }
   el("vider-non").addEventListener("click", () => el("vider-dialog").close());
+  window.addEventListener("focus", () => { if (!el("onglets").hidden) lire(); });
   for (const id of ["rac-capture", "rac-note"]) {
     el(id).addEventListener("keydown", (ev) => {
       if (["Tab", "Escape"].includes(ev.key)) return;

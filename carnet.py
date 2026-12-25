@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import capture
-from client_site import envoyer_capture, envoyer_carnets, ping, regarder_capture
+from client_site import demander_questions, envoyer_capture, envoyer_carnets, ping, regarder_capture
 from config import dossier_donnees, minutes_jouees
 
 AUTO_SECONDES = 180      # mode automatique : un regard toutes les 3 minutes de jeu
@@ -166,6 +166,8 @@ class Gestion:
         self.erreur = ""
         self.ia = None               # None : inconnu ; False : pas de clé Claude sur le site ou limite du jour
         self.studio = ""
+        self.joue = ""               # clé du jeu en cours, pour voir la fin de la partie
+        self.a_ouvrir = ""           # carnet à montrer dès que l'écran le demande (annonce cliquée)
         self._auto = threading.Lock()
         self._sync = threading.Lock()
 
@@ -292,6 +294,43 @@ class Gestion:
             self.erreur = ""
             return {"ok": True}
 
+    def questionner(self, cle: str) -> int:
+        """Partie finie : va chercher les questions du site, les garde avec le carnet et les annonce. Rend leur nombre."""
+        c = self.carnets.lire(cle)
+        if not c or len(c.get("notes") or []) < 3 or (c.get("etat") or {}).get("test") == "publie" or not self.synchroniser().get("ok"):
+            return 0
+        rep = demander_questions(dict(self.etat.cfg), cle)
+        recues = rep.get("questions") if rep.get("ok") else None  # un site plus ancien n'a pas cette route : rien
+        with self.carnets.lock:
+            c = self.carnets.lire(cle)
+            if not c or not isinstance(recues, list):
+                return 0
+            faites = {n.get("q") for n in c["notes"]}
+            qs = [{"q": x["q"][:200], "play": int(x.get("play") or 0)} for x in recues[:4] if isinstance(x, dict) and isinstance(x.get("q"), str) and x["q"] and x["q"] not in faites]
+            if not qs or qs == c.get("questions"):
+                return 0
+            self.carnets.changer(cle, questions=qs)
+        if self.fenetre and not self.jeu_en_cours():
+            n = len(qs)
+            self.fenetre.annoncer(c["title"], f"{n} question{'s' if n > 1 else ''} sur votre partie. Cliquez pour répondre.", clic=lambda: self.montrer(cle))
+        return len(qs)
+
+    def montrer(self, cle: str) -> None:
+        self.a_ouvrir = cle
+        self.etat.ouvrir()
+
+    def repondre(self, cle: str, question: str, texte: str) -> bool:
+        """Une réponse devient une note du testeur, au moment de jeu dont parle la question."""
+        texte = str(texte or "").strip()[:400]
+        with self.carnets.lock:
+            c = self.carnets.lire(cle)
+            x = next((x for x in (c or {}).get("questions") or [] if x["q"] == question), None)
+            if not x or not texte:
+                return False
+            note = {"text": f"{question} {texte}", "play": x["play"], "at": int(time.time()), "ia": False, "q": question}
+            self.carnets.changer(cle, notes=[*c["notes"], note], questions=[y for y in c["questions"] if y is not x], modifie=time.time())
+            return True
+
     def lien_studio(self) -> str:
         """L'adresse du Studio donnée par le site, seulement si elle est bien sur ce site."""
         a, b = urlsplit(self.studio), urlsplit(str(self.etat.cfg.get("site_url") or ""))
@@ -300,7 +339,11 @@ class Gestion:
     def tick(self) -> None:
         """Appelé par la boucle de détection : lance en fond ce qui est dû, jamais deux fois à la fois."""
         now = time.time()
-        en_jeu = self.jeu_en_cours() is not None
+        jeu = self.jeu_en_cours()
+        en_jeu = jeu is not None
+        finie, self.joue = self.joue, jeu[0]["key"] if jeu else ""
+        if finie and finie != self.joue and self.actif():
+            threading.Thread(target=self.questionner, args=(finie,), daemon=True).start()
         if now - self.dernier_droit > 3600:
             self.dernier_droit = now
             threading.Thread(target=self.verifier_droit, daemon=True).start()

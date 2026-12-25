@@ -223,6 +223,11 @@ def regarder_capture(cfg: dict, titre: str, image_b64: str, deja: list[str]) -> 
     return _appel_rest(cfg, "POST", "/compagnon/carnets/regard", {"title": titre, "image": image_b64, "deja": deja}, delai=60)
 
 
+def demander_questions(cfg: dict, cle: str) -> dict:
+    """Partie finie : l'IA du site pose quelques questions sur les moments du carnet."""
+    return _appel_rest(cfg, "POST", "/compagnon/carnets/questions", {"key": cle}, delai=60)
+
+
 def revoquer_token(cfg: dict) -> dict:
     """Révoque le jeton 1-clic côté site (tolérant aux erreurs réseau)."""
     if not str(cfg.get("auth_token") or "").strip():

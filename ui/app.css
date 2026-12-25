@@ -922,6 +922,15 @@ code {
 .fil time { font-size: 12px; font-weight: 700; color: var(--ink-muted); padding-top: 2px; font-variant-numeric: tabular-nums; }
 .fil p { margin: 0 0 6px; overflow-wrap: anywhere; }
 .fil em { font-style: normal; font-size: 12px; font-weight: 700; padding: 1px 7px; margin-left: 6px; border-radius: 6px; background: var(--surface-alt); color: var(--ink-muted); }
+.questions { display: grid; gap: 16px; margin-top: 14px; padding: 14px; border-radius: 12px; background: var(--surface-alt); }
+.questions h3 { margin: 0; font-size: 15px; }
+.questions form { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 8px 12px; }
+.questions form:not(:has(img)) { grid-template-columns: minmax(0, 1fr) auto; }
+.questions img { width: 96px; height: 54px; object-fit: cover; border-radius: 8px; }
+.questions label { display: contents; }
+.questions label > span { font-size: 14px; line-height: 1.4; grid-column: span 2; overflow-wrap: anywhere; }
+.questions small { font-size: 12px; font-weight: 700; color: var(--ink-muted); white-space: nowrap; }
+.questions input { min-height: 40px; min-width: 0; width: 100%; grid-column: 1 / -2; }
 .vig { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .vig img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; display: block; }
 .carnet-pied { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1.5px solid var(--border); }

@@ -146,6 +146,8 @@ def main() -> int:
                 pass
         webbrowser.open(url)
 
+    etat.ouvrir = ouvrir_fenetre
+
     def action_rescanner():
         threading.Thread(target=lambda: etat.scanner(recharger_tests=True), daemon=True).start()
 
