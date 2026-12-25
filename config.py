@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-APP_VERSION = "0.9.1"
+APP_VERSION = "0.9.2"
 MAX_HISTORIQUE = 200
 
 DEFAUT_CONFIG = {
@@ -151,6 +151,11 @@ def charger_sessions(chemin: Path | None = None) -> dict:
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def minutes_jouees(jeu: dict, sessions: dict) -> int:
+    """Le temps de la boutique OU celui compté ici, le plus grand : la boutique compte déjà les parties vues ici."""
+    return max(int(jeu.get("playtime_minutes") or 0), int(sessions.get(jeu["key"], 0)))
 
 
 def sauvegarder_sessions(sessions: dict, chemin: Path | None = None) -> None:

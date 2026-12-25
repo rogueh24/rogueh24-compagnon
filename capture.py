@@ -1,6 +1,7 @@
 """Capture de la fenêtre du jeu et corbeille Windows (ctypes + Pillow)."""
 import ctypes
 import os
+import struct
 import time
 from contextlib import contextmanager
 from ctypes import wintypes
@@ -10,6 +11,7 @@ from detecteur import PROCESS_QUERY_LIMITED_INFORMATION, identifier_jeu_actif
 
 U32 = ctypes.WinDLL("user32", use_last_error=True) if os.name == "nt" else None
 K32 = ctypes.WinDLL("kernel32", use_last_error=True) if os.name == "nt" else None
+G32 = ctypes.WinDLL("gdi32", use_last_error=True) if os.name == "nt" else None
 if U32:
     U32.GetForegroundWindow.restype = wintypes.HWND
     for nom in ("IsWindowVisible", "IsIconic", "SetForegroundWindow"):
@@ -19,6 +21,15 @@ if U32:
     U32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
     U32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
     U32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+    U32.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
+    U32.GetDC.argtypes, U32.GetDC.restype = [wintypes.HWND], wintypes.HDC
+    U32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+    G32.CreateCompatibleDC.argtypes, G32.CreateCompatibleDC.restype = [wintypes.HDC], wintypes.HDC
+    G32.CreateCompatibleBitmap.argtypes, G32.CreateCompatibleBitmap.restype = [wintypes.HDC, ctypes.c_int, ctypes.c_int], wintypes.HBITMAP
+    G32.SelectObject.argtypes, G32.SelectObject.restype = [wintypes.HDC, wintypes.HGDIOBJ], wintypes.HGDIOBJ
+    G32.GetDIBits.argtypes = [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+    G32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+    G32.DeleteDC.argtypes = [wintypes.HDC]
     K32.OpenProcess.restype = wintypes.HANDLE
     K32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     K32.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -89,21 +100,51 @@ def fenetre_du_jeu(jeu: dict):
 
 
 def image_vide(img) -> bool:
-    """Écran noir ou uni (chargement, ou plein écran exclusif illisible)."""
+    """Écran noir ou uni (chargement, ou plein écran exclusif illisible). Un jeu sombre n'est pas une image vide."""
     from PIL import ImageStat
     s = ImageStat.Stat(img.convert("L").resize((64, 36)))
-    return s.stddev[0] < 4 or s.mean[0] < 5
+    return s.stddev[0] < 4 or s.mean[0] < 2
+
+
+def _peindre(hwnd):
+    """La fenêtre demandée à Windows elle-même : le jeu seul, même derrière une autre fenêtre. None si elle refuse."""
+    from PIL import Image
+    r = wintypes.RECT()
+    U32.GetClientRect(hwnd, ctypes.byref(r))
+    if r.right < 100 or r.bottom < 100:
+        return None
+    ecran = U32.GetDC(None)
+    dc = G32.CreateCompatibleDC(ecran)
+    bmp = G32.CreateCompatibleBitmap(ecran, r.right, r.bottom)
+    avant = G32.SelectObject(dc, bmp)
+    try:
+        ok = U32.PrintWindow(hwnd, dc, 3)  # PW_CLIENTONLY | PW_RENDERFULLCONTENT
+        G32.SelectObject(dc, avant)
+        entete = struct.pack("<IiiHHIIiiII", 40, r.right, -r.bottom, 1, 32, 0, 0, 0, 0, 0, 0)
+        octets = ctypes.create_string_buffer(r.right * r.bottom * 4)
+        lignes = G32.GetDIBits(dc, bmp, 0, r.bottom, octets, ctypes.create_string_buffer(entete, 44), 0) if ok else 0
+        return Image.frombuffer("RGB", (r.right, r.bottom), octets, "raw", "BGRX", 0, 1).copy() if lignes == r.bottom else None
+    finally:
+        G32.DeleteObject(bmp)
+        G32.DeleteDC(dc)
+        U32.ReleaseDC(None, ecran)
 
 
 def capturer(jeu: dict, ramener: bool = True):
-    """Image Pillow du jeu seul. `ramener` : remettre le jeu devant si besoin ; sinon, rien si le jeu n'est pas devant."""
+    """Image Pillow du jeu seul. `ramener` : remettre le jeu devant si besoin ; sinon, sa fenêtre est lue là où elle est."""
     from PIL import ImageGrab
     hwnd = fenetre_du_jeu(jeu)
     if not hwnd:
         raise ErreurCapture("La fenêtre du jeu est introuvable.")
     if U32.GetForegroundWindow() != hwnd:
         if not ramener:
-            raise ErreurCapture("Le jeu n'est pas au premier plan.")
+            if U32.IsIconic(hwnd):
+                raise ErreurCapture("Le jeu est réduit.")
+            with vrais_pixels():
+                img = _peindre(hwnd)
+            if img is None or image_vide(img):
+                raise ErreurCapture("Le jeu n'est pas au premier plan.")
+            return img
         if U32.IsIconic(hwnd):
             U32.ShowWindow(wintypes.HWND(hwnd), 9)
         U32.SetForegroundWindow(hwnd)
@@ -115,6 +156,8 @@ def capturer(jeu: dict, ramener: bool = True):
         if zone[2] - zone[0] < 100 or zone[3] - zone[1] < 100:
             raise ErreurCapture("La fenêtre du jeu est trop petite.")
         img = ImageGrab.grab(bbox=zone, all_screens=True).convert("RGB")
+        if image_vide(img):  # certains pleins écrans sont noirs à la copie d'écran
+            img = _peindre(hwnd) or img
     if image_vide(img):
         raise ErreurCapture("Image noire. Passez le jeu en « plein écran fenêtré », ou réessayez hors chargement.")
     return img

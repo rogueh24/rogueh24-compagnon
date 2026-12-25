@@ -38,6 +38,7 @@ from config import (
     charger_config,
     charger_historique,
     charger_sessions,
+    minutes_jouees,
     config_publique,
     resumer_historique,
     sauvegarder_config,
@@ -131,7 +132,7 @@ class EtatCompagnon:
         g = self.carnets
         if not g.actif():
             return {"ok": True, "carnets": []}
-        return {"ok": True, "carnets": g.carnets.lister(), "erreur": g.erreur, "ia": g.ia, "refuses": g.fenetre.refuses if g.fenetre else []}
+        return {"ok": True, "carnets": g.carnets.lister(), "erreur": g.erreur, "ia": g.ia, "regard": g.regard, "refuses": g.fenetre.refuses if g.fenetre else []}
 
     def action_carnet(self, action: str, body: dict) -> dict:
         g, cle = self.carnets, str(body.get("key") or "")
@@ -226,7 +227,7 @@ class EtatCompagnon:
             copie = dict(j)
             extra = int(self.sessions.get(j["key"], 0))
             copie["local_tracked_minutes"] = extra
-            copie["playtime_total_minutes"] = int(j.get("playtime_minutes", 0)) + extra
+            copie["playtime_total_minutes"] = minutes_jouees(j, self.sessions)
             copie["playing_now"] = (j["key"] == actif_cle)
             test = trouver_test_par_titre(self.index_tests, j["title"]) if self.index_tests else None
             copie["rh24_test"] = test

@@ -162,6 +162,13 @@
     ref.textContent = `Déjà pris par un autre logiciel : ${(r.refuses || []).join(", ")}.`;
     const auto = dernierEtat && dernierEtat.config && dernierEtat.config.carnet_auto;
     if (auto && r.ia === false) el("carnets-aide").textContent = "L'IA du site ne répond pas (clé absente ou limite du jour) : captures gardées sans annotation.";
+    const g = r.regard;
+    const dernier = el("carnets-regard");
+    dernier.hidden = !auto || !g;
+    if (auto && g) {
+      const dit = { gardée: "image gardée", écartée: "image écartée par l'IA", semblable: "même image que la précédente", plein: "60 images gardées, c'est le maximum", erreur: "échec" };
+      dernier.textContent = `Dernier regard à ${new Date(g.at * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}, ${g.title} : ${dit[g.quoi] || g.quoi.replace(/^rien : /, "")}`.replace(/\.?$/, ".");
+    }
     rendre(false);
     return true;
   }

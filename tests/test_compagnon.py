@@ -767,6 +767,28 @@ class TestCarnets(unittest.TestCase):
         c = self.c.lire(self.JEU["key"])
         self.assertEqual((len(c["captures"]), [n["ia"] for n in c["notes"]]), (2, [True]))
 
+    def test_mode_automatique_ne_reste_jamais_vide(self):
+        """Nocturnal, 25/12/2026 : deux heures de jeu, aucune capture, et rien ne disait pourquoi."""
+        from PIL import Image
+        self.etat.suiveur.active_game, self.etat.suiveur.active_key = self.JEU, self.JEU["key"]
+        with mock.patch.object(self.carnet.capture, "capturer", return_value=self.img), \
+                mock.patch.object(self.carnet, "regarder_capture", return_value={"ia": True, "garder": False, "note": "non"}):
+            self.assertEqual([self.g.regard_auto() for _ in range(5)], ["écartée"] * 4 + ["gardée"])
+        c = self.c.lire(self.JEU["key"])
+        self.assertEqual((len(c["captures"]), c["notes"]), (1, []))
+        with mock.patch.object(self.carnet.capture, "capturer", side_effect=self.carnet.capture.ErreurCapture("Le jeu est réduit.")):
+            self.g.regard_auto()
+        self.assertEqual(self.etat.carnets_json()["regard"]["quoi"], "rien : Le jeu est réduit.")
+        vide = self.carnet.capture.image_vide
+        sombre = Image.new("RGB", (640, 360), (1, 1, 2))
+        sombre.paste((60, 60, 90), (200, 100, 320, 220))
+        self.assertFalse(vide(sombre))
+        self.assertTrue(vide(Image.new("RGB", (640, 360))))
+
+    def test_temps_boutique_pas_compte_deux_fois(self):
+        self.assertEqual(config.minutes_jouees({"key": "steam:1", "playtime_minutes": 121}, {"steam:1": 121}), 121)
+        self.assertEqual(config.minutes_jouees({"key": "perso:x"}, {"perso:x": 40}), 40)
+
     def test_sans_droit_rien(self):
         self.etat.cfg["carnets_ok"] = False
         self.assertFalse(self.etat.action_carnet("capture", {})["ok"])

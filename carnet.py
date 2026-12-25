@@ -17,10 +17,11 @@ from urllib.parse import urlsplit
 
 import capture
 from client_site import envoyer_capture, envoyer_carnets, ping, regarder_capture
-from config import dossier_donnees
+from config import dossier_donnees, minutes_jouees
 
 AUTO_SECONDES = 180      # mode automatique : un regard toutes les 3 minutes de jeu
 AUTO_MAX = 60            # captures automatiques gardées par jeu
+AUTO_ECARTEES = 5        # après 4 images écartées de suite par l'IA (un quart d'heure), la suivante est gardée quand même
 SYNC_SECONDES = 900      # état du test et du short relu tous les quarts d'heure
 CAPTURE_ID = re.compile(r"^[a-f0-9]{12}$")
 
@@ -157,6 +158,8 @@ class Gestion:
         self.carnets = carnets or Carnets()
         self.fenetre = None          # fenetre_jeu.FenetreJeu, posée au démarrage de l'application
         self.derniere_auto = 0.0
+        self.regard = None           # dernier regard automatique : {title, quoi, at}, montré dans l'onglet Carnets
+        self.ecartees = ("", 0)      # (clé du jeu, images écartées de suite)
         self.derniere_image = None   # (clé du jeu, image) de la dernière capture gardée
         self.derniere_sync = 0.0
         self.dernier_droit = 0.0
@@ -175,7 +178,7 @@ class Gestion:
             jeu = self.etat.suiveur.active_game
             if not s or not jeu:
                 return None
-            minutes = int(jeu.get("playtime_minutes") or 0) + int(self.etat.sessions.get(jeu["key"], 0)) + s["elapsed_seconds"] // 60
+            minutes = minutes_jouees(jeu, self.etat.sessions) + s["elapsed_seconds"] // 60
             return dict(jeu), minutes
 
     def capturer(self) -> dict:
@@ -207,7 +210,17 @@ class Gestion:
         return {"ok": True}
 
     def regard_auto(self) -> str:
-        """Mode automatique : regarde le jeu, garde ou non. Rend ce qui a été fait (pour les essais)."""
+        """Mode automatique : regarde le jeu, garde ou non. Rend ce qui a été fait, et le retient pour l'onglet Carnets."""
+        jeu = self.jeu_en_cours()
+        quoi = "erreur"
+        try:
+            quoi = self._regarder()
+        finally:
+            if jeu:
+                self.regard = {"title": jeu[0].get("title") or "", "quoi": quoi, "at": int(time.time())}
+        return quoi
+
+    def _regarder(self) -> str:
         en_cours = self.jeu_en_cours()
         if not en_cours:
             return "pas de jeu"
@@ -217,15 +230,21 @@ class Gestion:
             return "plein"
         try:
             img = capture.capturer(jeu, ramener=False)
-        except (capture.ErreurCapture, OSError):
-            return "pas devant"
+        except (capture.ErreurCapture, OSError) as err:
+            return f"rien : {err}"
         if self.derniere_image and self.derniere_image[0] == jeu["key"] and ressemble(img, self.derniere_image[1]):
             return "semblable"
         deja = [n["text"] for n in c.get("notes", []) if n.get("ia")][-6:]
         rep = regarder_capture(dict(self.etat.cfg), jeu.get("title") or "", base64.b64encode(_jpeg(img, 1280, 720, 80)).decode(), deja)
         self.ia = bool(rep.get("ia"))
         if self.ia and not rep.get("garder"):
-            return "écartée"
+            n = self.ecartees[1] + 1 if self.ecartees[0] == jeu["key"] else 1
+            self.ecartees = (jeu["key"], n % AUTO_ECARTEES)
+            if n < AUTO_ECARTEES:
+                return "écartée"
+            rep = {}
+        else:
+            self.ecartees = (jeu["key"], 0)
         # Sans réponse de l'IA (hors ligne, pas de clé), la capture est gardée sans annotation.
         self.carnets.ajouter_capture(jeu, minutes, img, str(rep.get("note") or "") if self.ia else "", auto=True)
         self.derniere_image = (jeu["key"], img)
