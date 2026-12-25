@@ -38,6 +38,7 @@ from config import (
     charger_config,
     charger_historique,
     charger_sessions,
+    dernieres_parties,
     minutes_jouees,
     config_publique,
     resumer_historique,
@@ -223,16 +224,33 @@ class EtatCompagnon:
     def enrichir_jeux(self) -> list[dict]:
         resultat = []
         actif_cle = self.suiveur.active_key
+        vues = dernieres_parties(self.historique)
         for j in self.jeux:
             copie = dict(j)
             extra = int(self.sessions.get(j["key"], 0))
             copie["local_tracked_minutes"] = extra
             copie["playtime_total_minutes"] = minutes_jouees(j, self.sessions)
+            copie["last_played"] = max(int(j.get("last_played") or 0), vues.get(j["key"], 0))
             copie["playing_now"] = (j["key"] == actif_cle)
             test = trouver_test_par_titre(self.index_tests, j["title"]) if self.index_tests else None
             copie["rh24_test"] = test
             resultat.append(copie)
         return resultat
+
+    def jeux_partis(self, presents: set) -> list[dict]:
+        """Les jeux joués ici puis désinstallés : leur temps et leur date partent quand même au site."""
+        titres = {str(x.get("key") or ""): str(x.get("title") or "") for x in self.historique}
+        partis = []
+        for cle, at in dernieres_parties(self.historique).items():
+            store, sep, ident = cle.partition(":")
+            if sep and ident and cle not in presents:
+                partis.append({
+                    "key": cle, "store": store, "store_id": ident,
+                    "steam_appid": int(ident) if store == "steam" and ident.isdigit() else 0,
+                    "title": titres[cle], "playtime_total_minutes": int(self.sessions.get(cle, 0)),
+                    "last_played": at, "playing_now": False,
+                })
+        return partis
 
     def scanner(self, recharger_tests: bool = False) -> dict:
         with self.lock:
@@ -478,6 +496,8 @@ class EtatCompagnon:
         with self.lock:
             cfg = dict(self.cfg)
             jeux = self.enrichir_jeux()
+            if cfg.get("include_uninstalled", True):
+                jeux += self.jeux_partis({j["key"] for j in jeux})
 
         if game_key:
             cibles = [j for j in jeux if j["key"] == game_key]

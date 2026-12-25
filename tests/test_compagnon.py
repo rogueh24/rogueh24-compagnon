@@ -264,6 +264,27 @@ class TestNouvellesFonctionsV03(unittest.TestCase):
         self.assertEqual(res["week_minutes"], 135)
         self.assertEqual(res["recent"][0]["title"], "Hades")
 
+    def test_date_de_derniere_partie_envoyee_hors_steam(self):
+        etat = serveur.EtatCompagnon()
+        base = {"steam_appid": 0, "playtime_minutes": 0}
+        etat.jeux = [
+            {**base, "key": "perso:rayman", "store": "perso", "store_id": "rayman", "title": "Rayman", "last_played": 0},
+            {**base, "key": "steam:1", "store": "steam", "store_id": "1", "title": "Hades", "last_played": 900},
+            {**base, "key": "gog:3", "store": "gog", "store_id": "3", "title": "Jamais vu", "last_played": 0},
+        ]
+        etat.historique = [{"key": "perso:rayman", "at": 500}, {"key": "perso:rayman", "at": 700}, {"key": "steam:1", "at": 800}]
+        with mock.patch.object(serveur, "sync_games", return_value={"ok": True}) as envoi:
+            etat.synchroniser()
+        self.assertEqual([j["last_played"] for j in envoi.call_args[0][1]], [700, 900, 0])
+        # Désinstallé une fois fini : toujours envoyé, avec son nom, son temps et sa date.
+        etat.jeux = etat.jeux[1:]
+        etat.historique[0]["title"] = etat.historique[1]["title"] = "Rayman"
+        etat.sessions = {"perso:rayman": 138}
+        with mock.patch.object(serveur, "sync_games", return_value={"ok": True}) as envoi:
+            etat.synchroniser()
+        parti = envoi.call_args[0][1][-1]
+        self.assertEqual((parti["store_id"], parti["title"], parti["playtime_minutes"], parti["last_played"]), ("rayman", "Rayman", 138, 700))
+
 
 class TestAuthNavigateurV04(unittest.TestCase):
     def test_headers_bearer_et_x_token(self):

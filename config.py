@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-APP_VERSION = "0.9.2"
+APP_VERSION = "0.9.3"
 MAX_HISTORIQUE = 200
 
 DEFAUT_CONFIG = {
@@ -201,6 +201,15 @@ def ajouter_historique(hist: list[dict], cle: str, titre: str, source: str, minu
     nouvelle = [entree] + list(hist)
     nouvelle.sort(key=lambda x: int(x.get("at") or 0), reverse=True)
     return nouvelle[:MAX_HISTORIQUE]
+
+
+def dernieres_parties(hist: list[dict]) -> dict:
+    """La date de la dernière partie vue ici, par clé de jeu : hors Steam, aucune boutique ne la donne."""
+    r: dict = {}
+    for x in hist:
+        cle = str(x.get("key") or "")
+        r[cle] = max(r.get(cle, 0), int(x.get("at") or 0))
+    return r
 
 
 def resumer_historique(hist: list[dict], now: int | None = None) -> dict:
