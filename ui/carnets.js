@@ -57,7 +57,14 @@
     nom.type = "button";
     nom.title = c.title;
     nom.setAttribute("aria-expanded", String(c.key === ouvert));
-    nom.addEventListener("click", () => { ouvert = ouvert === c.key ? "" : c.key; rendre(true); });
+    // Toute la carte ouvre le carnet, sauf ses autres boutons et ses liens.
+    d.addEventListener("click", (ev) => {
+      const b = ev.target.closest("button, a");
+      if (b && b !== nom) return;
+      ouvert = b && ouvert === c.key ? "" : c.key;
+      rendre(true);
+      if (b) [...el("carnets-liste").querySelectorAll(".carnet-nom")].find((x) => x.textContent === c.title)?.focus();
+    });
     milieu.append(nom, creer("span", "carnet-meta", `${duree(c.minutes)}, ${pluriel(c.notes.length, "note")}, ${pluriel(c.captures.length, "capture")}`), etats(c));
     const droite = creer("div", "carnet-droite");
     const vider = creer("button", `btn btn-sm ${c.a_vider ? "btn-pri" : "btn-sec"}`, "Vider");
