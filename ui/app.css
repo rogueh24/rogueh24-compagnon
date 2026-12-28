@@ -1,3 +1,9 @@
+/* La police du site (28/12/2026), servie par l’appli : aucun appel réseau. */
+@font-face { font-family: "Outfit"; font-weight: 400; font-display: swap; src: url("fonts/outfit-400.woff2") format("woff2"); }
+@font-face { font-family: "Outfit"; font-weight: 500; font-display: swap; src: url("fonts/outfit-500.woff2") format("woff2"); }
+@font-face { font-family: "Outfit"; font-weight: 600; font-display: swap; src: url("fonts/outfit-600.woff2") format("woff2"); }
+@font-face { font-family: "Outfit"; font-weight: 700; font-display: swap; src: url("fonts/outfit-700.woff2") format("woff2"); }
+
 :root {
   --bg: #faf6ef;
   --surface: #fffdf9;
@@ -46,10 +52,11 @@
 }
 
 * { box-sizing: border-box; }
+button, input, select, textarea { font-family: inherit; }
 
 body {
   margin: 0;
-  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: Outfit, "Segoe UI", system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--ink);
   line-height: 1.45;
@@ -376,7 +383,7 @@ select {
 }
 
 .lib-tag {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   padding: 2px 6px;
   border-radius: 6px;
@@ -414,7 +421,7 @@ select {
 }
 
 .store-tag {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
   padding: 2px 6px;
@@ -425,7 +432,7 @@ select {
 }
 
 .test-badge {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   padding: 2px 7px;
   border-radius: 999px;
@@ -468,7 +475,7 @@ select {
 
 .pill-small {
   font-style: normal;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 999px;
@@ -525,13 +532,13 @@ select {
 
 .note-sec {
   margin: 12px 0 0;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink-muted);
 }
 
 code {
   font-family: Consolas, monospace;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .empty-msg {
@@ -798,7 +805,7 @@ code {
 }
 
 .aide-card code {
-  font-size: 11.5px;
+  font-size: 12px;
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--surface);
