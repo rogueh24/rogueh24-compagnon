@@ -326,6 +326,10 @@ function renderEtat(data) {
     el("active-timer").textContent = "00:00";
   }
 
+  // « Ce soir » attend le premier scan, puis se refait quand un jeu démarre ou se ferme.
+  const pour = data.last_scan ? `scan ${data.active_game ? data.active_game.key || data.active_game.title : ""}` : "";
+  if (pour !== soirPour) { soirPour = pour; chargerSoir(); }
+
   renderHistorique(data.history);
   renderGratuits(data.free_games, !data.config || data.config.include_uninstalled !== false);
 
@@ -393,6 +397,93 @@ function renderAuthState(cfg) {
     boxOn.hidden = true;
   }
 }
+
+/* « Ce soir » : quatre jeux, installés ou non, selon le temps choisi ; « Autres » montre les quatre suivants. */
+let soirJeux = [];
+let soirDebut = 0;
+let soirMinutes = 120;
+let soirDemande = 0;
+let soirPour = "";
+
+function renderSoir() {
+  el("soir-panel").hidden = soirJeux.length === 0 && !el("soir-installes").checked;
+  el("soir-autres").hidden = soirJeux.length <= 4;
+  const cont = el("soir-list");
+  cont.textContent = "";
+  for (const j of soirJeux.slice(soirDebut, soirDebut + 4)) {
+    const carte = document.createElement("button");
+    carte.type = "button";
+    carte.className = "soir-carte";
+    carte.setAttribute("aria-label", `${j.installed ? "Lancer" : "Ouvrir"} ${j.title}. ${j.reason}`);
+    const visuel = document.createElement("span");
+    visuel.className = "soir-visuel";
+    visuel.textContent = j.title.charAt(0).toUpperCase();
+    if (j.cover) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.referrerPolicy = "no-referrer";
+      img.addEventListener("error", () => img.remove());
+      img.src = j.cover;
+      visuel.appendChild(img);
+    }
+    if (j.installed) {
+      const la = document.createElement("span");
+      la.className = "soir-la";
+      la.textContent = "Installé";
+      visuel.appendChild(la);
+    }
+    const raison = document.createElement("span");
+    raison.className = "soir-raison";
+    raison.textContent = j.reason;
+    const titre = document.createElement("span");
+    titre.className = "soir-titre";
+    titre.textContent = j.title;
+    titre.title = j.title;
+    carte.append(visuel, titre, raison);
+    carte.addEventListener("click", async () => {
+      carte.disabled = true;
+      try {
+        const r = await apiPost("/api/lancer", { key: j.key });
+        if (!r.ok) afficherToast(r.error || "Lancement impossible.", "err");
+        else afficherToast(({
+          folder: `Dossier de ${j.title} ouvert.`,
+          install: `${j.title} : à installer dans la boutique ouverte.`,
+          backlog: `${j.title} est dans votre backlog.`,
+          none: `${j.title} : à installer depuis ${j.store === "perso" ? "votre dossier" : j.store.toUpperCase()}.`,
+        })[r.opened] || `${j.title} se lance.`, "ok");
+      } catch (e) {
+        afficherToast("Lancement impossible.", "err");
+      } finally {
+        setTimeout(() => { carte.disabled = false; }, 4000); // un double clic ne lance pas le jeu deux fois
+      }
+    });
+    cont.appendChild(carte);
+  }
+}
+
+async function chargerSoir() {
+  const numero = ++soirDemande;
+  try {
+    const r = await apiPost("/api/soir", { minutes: soirMinutes, installed: el("soir-installes").checked });
+    if (numero !== soirDemande) return; // une autre durée a été choisie entre-temps
+    soirJeux = r.games || [];
+    soirDebut = 0;
+    renderSoir();
+  } catch (e) { /* le panneau reste comme il est */ }
+}
+
+for (const b of el("soir-temps").querySelectorAll("button")) {
+  b.addEventListener("click", () => {
+    soirMinutes = Number(b.dataset.min);
+    for (const x of el("soir-temps").children) x.setAttribute("aria-checked", String(x === b));
+    chargerSoir();
+  });
+}
+el("soir-installes").addEventListener("change", chargerSoir);
+el("soir-autres").addEventListener("click", () => {
+  soirDebut = soirDebut + 4 < soirJeux.length ? soirDebut + 4 : 0;
+  renderSoir();
+});
 
 async function chargerEtat() {
   try {

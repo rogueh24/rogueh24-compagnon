@@ -21,9 +21,11 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import autostart
 import carnet
 import maj
+import soir
 from client_site import (
     charger_gratuits,
     charger_index_tests,
+    infos_soir,
     marquer_possedes,
     ping,
     revoquer_token,
@@ -111,6 +113,9 @@ class EtatCompagnon:
         self.obs_dock_present: bool = False
         self.gratuits: list[dict] = []
         self.gratuits_lus_a: float = 0.0
+        self.soir_infos: dict = {}
+        self.soir_autres: list[dict] = []
+        self.soir_lues_a: float = 0.0
         self.update_cache: dict | None = None
         self.update_checked_at: float = 0.0
         self.auth_state: str = ""
@@ -286,6 +291,35 @@ class EtatCompagnon:
         if offres is not None:
             with self.lock:
                 self.gratuits = offres
+
+    def soir(self, minutes: int, installes: bool = False) -> dict:
+        """« Ce soir » : la bibliothèque et le backlog, installés ou non. Le site est relu toutes les 10 min ; sans lui, le choix se fait sur le PC."""
+        with self.lock:
+            jeux = self.enrichir_jeux()
+            cfg = dict(self.cfg)
+            relire = time.time() - self.soir_lues_a > 600
+        if relire:
+            # `store:store_id` : la clé du backlog (32 caractères au plus), pas toujours celle du Compagnon.
+            cles = {f"{j['store']}:{str(j['store_id'])[:32]}": j["key"] for j in jeux}
+            lues = infos_soir(cfg, list(cles))
+            with self.lock:
+                self.soir_lues_a = time.time()
+                if lues is not None:
+                    self.soir_infos = {cles[k]: v for k, v in lues[0].items() if k in cles}
+                    self.soir_autres = lues[1]
+        ajout, infos = soir.du_backlog(self.soir_autres, jeux)
+        for j in ajout:
+            j["rh24_test"] = trouver_test_par_titre(self.index_tests, j["title"]) if self.index_tests else None
+        jeux = [j for j in jeux + ajout if j.get("installed", True) or not installes]
+        return {"ok": True, "games": soir.proposer(jeux, {**infos, **self.soir_infos}, max(15, min(600, minutes)), sans_testes=bool(cfg.get("carnets_ok")))}
+
+    def lancer_jeu(self, cle: str) -> dict:
+        with self.lock:
+            if cle in {f"backlog:{a['i']}" for a in self.soir_autres}:
+                site = str(self.cfg.get("site_url") or "https://rogueh24.fr").rstrip("/")
+                return soir.ouvrir_backlog(site)
+            jeu = next((dict(j) for j in self.jeux if j["key"] == cle), None)
+        return soir.lancer(jeu) if jeu else {"ok": False, "error": "Jeu introuvable."}
 
     def relire_si_besoin(self, chemins: list[str]) -> None:
         """Un jeu installé après le démarrage est trouvé seul : on relit la bibliothèque (0,6 s) dès qu'un programme
@@ -654,6 +688,14 @@ def creer_handler(etat: EtatCompagnon, port: int):
                 with etat.lock:
                     cfg = dict(etat.cfg)
                 return self._envoyer_json(200, ping(cfg))
+            if chemin == "/api/soir":
+                try:
+                    minutes = int(body.get("minutes") or 120)
+                except (TypeError, ValueError):
+                    return self._envoyer_json(400, {"ok": False, "error": "Durée invalide."})
+                return self._envoyer_json(200, etat.soir(minutes, body.get("installed") is True))
+            if chemin == "/api/lancer":
+                return self._envoyer_json(200, etat.lancer_jeu(str(body.get("key") or "")))
             if chemin == "/api/auth/start":
                 ouvrir = body.get("open_browser", True) is not False
                 return self._envoyer_json(200, etat.demarrer_auth_navigateur(open_browser=ouvrir))

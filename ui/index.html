@@ -114,6 +114,22 @@
       <aside class="panel" id="carnet-ouvert" hidden></aside>
     </main>
 
+    <section id="soir-panel" class="panel panel-soir" aria-labelledby="soir-title" hidden>
+      <div class="panel-head">
+        <h2 id="soir-title">Ce soir</h2>
+        <div class="soir-choix">
+          <div class="seg" role="radiogroup" aria-label="Temps disponible" id="soir-temps">
+            <button type="button" role="radio" data-min="60" aria-checked="false">1 h</button>
+            <button type="button" role="radio" data-min="120" aria-checked="true">2 h</button>
+            <button type="button" role="radio" data-min="240" aria-checked="false">Soirée</button>
+          </div>
+          <label class="check-inline"><input id="soir-installes" type="checkbox"><span>Installés</span></label>
+          <button type="button" class="btn btn-sec" id="soir-autres">Autres</button>
+        </div>
+      </div>
+      <div id="soir-list" class="soir-list" aria-live="polite"></div>
+    </section>
+
     <main class="layout" id="vue-biblio">
       <section class="panel panel-games">
         <div class="panel-head">

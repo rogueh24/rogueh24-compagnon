@@ -2,9 +2,11 @@
 import json
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
+from unittest.mock import patch
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
@@ -18,6 +20,7 @@ import maj  # noqa: E402
 import pont_obs  # noqa: E402
 import scanner  # noqa: E402
 import serveur  # noqa: E402
+import soir  # noqa: E402
 
 
 class TestScannerSteam(unittest.TestCase):
@@ -858,6 +861,98 @@ class TestCarnets(unittest.TestCase):
         self.assertEqual(lire_raccourci("F9"), (0, 120, "F9"))
         for mauvais in ("", "a", "Maj+A", "Ctrl+", "Ctrl+Ctrl+A", "Ctrl+Suppr"):
             self.assertIsNone(lire_raccourci(mauvais), mauvais)
+
+
+class TestCeSoir(unittest.TestCase):
+    """« Ce soir » (28/12/2026) : le bon jeu selon le temps, et jamais un programme douteux."""
+    T = 1_800_000_000.0
+
+    def _jeu(self, cle, joue=0, il_y_a=0, **plus):
+        return {"key": cle, "title": cle, "store": "perso", "installed": True, "playtime_total_minutes": joue,
+                "last_played": int(self.T - il_y_a * 86400) if il_y_a else 0, **plus}
+
+    def _cles(self, jeux, infos, temps, **o):
+        return [j["key"] for j in soir.proposer(jeux, infos, temps, maintenant=self.T, **o)]
+
+    def test_a_finir_puis_en_cours_puis_court(self):
+        jeux = [self._jeu("neuf"), self._jeu("court"), self._jeu("encours", 300, 2), self._jeu("afinir", 300, 40)]
+        infos = {"afinir": {"h": 6.5, "s": "playing"}, "court": {"h": 1.5}}
+        r = soir.proposer(jeux, infos, 120, maintenant=self.T)
+        self.assertEqual(r[0]["key"], "afinir")
+        self.assertEqual(r[0]["reason"], "À finir : 2 h")
+        self.assertEqual(r[-1]["key"], "neuf")
+
+    def test_ecartes(self):
+        jeux = [self._jeu("fini"), self._jeu("lance", playing_now=True), self._jeu("teste", rh24_test={"url": "x"}), self._jeu("bon")]
+        self.assertEqual(self._cles(jeux, {"fini": {"s": "done"}}, 60, sans_testes=True), ["bon"])
+        self.assertIn("teste", self._cles(jeux, {}, 60))
+        self.assertEqual(self._cles([], {}, 60), [])
+
+    def test_long_jeu_recule_sauf_en_soiree(self):
+        jeux = [self._jeu("long"), self._jeu("moyen")]
+        infos = {"long": {"h": 90, "n": 95}, "moyen": {"h": 12, "n": 85}}
+        self.assertEqual(self._cles(jeux, infos, 60)[0], "moyen")
+        s = {j["key"]: soir._raison(j, infos[j["key"]], 240, self.T)[0] for j in jeux}
+        self.assertEqual(s["long"], s["moyen"])
+
+    def test_raisons_melangees_et_ordre_stable(self):
+        jeux = [self._jeu(f"e{i}", 60, 1) for i in range(9)] + [self._jeu(f"n{i}") for i in range(9)]
+        r = soir.proposer(jeux, {}, 120, maintenant=self.T)
+        self.assertEqual(sum(j["reason"] == "En cours" for j in r[:4]), 2)
+        self.assertEqual(len({j["key"] for j in r}), 18)
+        self.assertEqual(r, soir.proposer(list(reversed(jeux)), {}, 120, maintenant=self.T))
+
+    def test_non_installes_et_backlog(self):
+        etat = serveur.EtatCompagnon.__new__(serveur.EtatCompagnon)
+        etat.lock, etat.cfg, etat.soir_infos, etat.soir_lues_a = threading.Lock(), {}, {}, 0.0
+        etat.soir_autres, etat.index_tests, etat.jeux = [], {}, []
+        etat.enrichir_jeux = lambda: [self._jeu("ici", store_id="ici"), self._jeu("parti", store_id="parti", installed=False)]
+        autres = [{"i": 7, "t": "Sur console", "s": "todo"}, {"i": 8, "t": "ICI", "s": "todo"}]
+        with patch.object(serveur, "infos_soir", return_value=({}, autres)):
+            r = {j["key"]: j["installed"] for j in etat.soir(120)["games"]}
+            self.assertEqual(r, {"ici": True, "parti": False, "backlog:7": False})
+            self.assertEqual([j["key"] for j in etat.soir(120, True)["games"]], ["ici"])
+        with patch("soir.webbrowser.open") as ouvre:
+            self.assertEqual(etat.lancer_jeu("backlog:7")["opened"], "backlog")
+            self.assertFalse(etat.lancer_jeu("backlog:99")["ok"])
+            ouvre.assert_called_once_with("https://rogueh24.fr/backlog/")
+        self.assertEqual(soir.lancer({"store": "epic", "title": "x", "installed": False})["opened"], "none")
+
+    def test_jaquette_igdb_seulement(self):
+        r = soir.proposer([self._jeu("a")], {"a": {"c": "https://ailleurs.test/x.jpg"}}, 60, maintenant=self.T)
+        self.assertEqual(r[0]["cover"], "")
+
+    def test_programme_sans_doute_sinon_dossier(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "Hollow Knight"
+            (d / "bin").mkdir(parents=True)
+            (d / "unins000.exe").touch()
+            (d / "bin" / "outil.exe").touch()
+            self.assertEqual(soir.trouver_exe(d, "Hollow Knight").name, "outil.exe")
+            (d / "hollow_knight.exe").touch()
+            (d / "config.exe").touch()
+            self.assertEqual(soir.trouver_exe(d, "Hollow Knight").name, "hollow_knight.exe")
+            (d / "hollow_knight.exe").unlink()
+            (d / "autre.exe").touch()
+            self.assertIsNone(soir.trouver_exe(d, "Hollow Knight"))
+            with patch("soir.os.startfile", create=True) as ouvre:
+                self.assertEqual(soir.lancer({"store": "perso", "title": "Hollow Knight", "install_dir": str(d)})["opened"], "folder")
+                ouvre.assert_called_once_with(str(d))
+                soir.lancer({"store": "steam", "steam_appid": 620, "title": "Portal 2"})
+                ouvre.assert_called_with("steam://rungameid/620")
+            self.assertFalse(soir.lancer({"store": "perso", "title": "x", "install_dir": str(d / "absent")})["ok"])
+
+    def test_site_muet_le_choix_reste(self):
+        etat = serveur.EtatCompagnon.__new__(serveur.EtatCompagnon)
+        etat.lock, etat.cfg, etat.soir_infos, etat.soir_lues_a = threading.Lock(), {}, {}, 0.0
+        etat.soir_autres, etat.index_tests = [], {}
+        etat.enrichir_jeux = lambda: [self._jeu("a", store_id="a")]
+        with patch.object(serveur, "infos_soir", return_value=None) as lit:
+            self.assertEqual([j["key"] for j in etat.soir(120)["games"]], ["a"])
+            etat.soir(60)
+            lit.assert_called_once()
+        etat.jeux = []
+        self.assertFalse(etat.lancer_jeu("perso:absent")["ok"])
 
 
 if __name__ == "__main__":

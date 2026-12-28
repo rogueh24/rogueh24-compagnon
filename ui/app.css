@@ -949,3 +949,18 @@ code {
 .vider-dialog .aide-foot { display: flex; justify-content: flex-end; gap: 10px; }
 .vider-dialog p { margin: 0 0 16px; font-size: 14px; }
 @media (max-width: 960px) { .carnets { grid-template-columns: minmax(0, 1fr); } }
+
+/* « Ce soir » (28/12/2026) */
+.panel-soir { margin-bottom: 16px; }
+.soir-choix { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.soir-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.soir-carte { display: flex; flex-direction: column; gap: 4px; padding: 0 0 10px; overflow: hidden; border: 2px solid var(--border); border-radius: 12px; background: var(--surface-alt); color: var(--ink); text-align: left; cursor: pointer; }
+.soir-carte:hover { border-color: var(--accent); }
+.soir-carte:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.soir-carte:disabled { opacity: .6; cursor: default; }
+.soir-visuel { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 3 / 4; margin-bottom: 6px; background: var(--surface); color: var(--ink-muted); font-size: 48px; font-weight: 700; }
+.soir-visuel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.soir-la { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 999px; background: var(--badge-bg); color: var(--badge-ink); font-size: 12px; font-weight: 700; }
+.soir-titre { padding: 0 10px; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.soir-raison { padding: 0 10px; font-size: 13px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 560px) { .soir-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

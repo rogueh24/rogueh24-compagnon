@@ -228,6 +228,18 @@ def demander_questions(cfg: dict, cle: str) -> dict:
     return _appel_rest(cfg, "POST", "/compagnon/carnets/questions", {"key": cle}, delai=60)
 
 
+def infos_soir(cfg: dict, cles: list[str]) -> tuple[dict, list[dict]] | None:
+    """Ce que le backlog sait des jeux du PC, et ses autres jeux à faire. None : pas de réponse."""
+    res = _appel_rest(cfg, "POST", "/compagnon/soir", {"games": cles})
+    if not isinstance(res, dict) or not res.get("ok") or "jeux" not in res:
+        return None
+    jeux, autres = res["jeux"] or {}, res.get("autres") or []
+    return (
+        {k: v for k, v in jeux.items() if isinstance(v, dict)} if isinstance(jeux, dict) else {},
+        [a for a in autres if isinstance(a, dict) and a.get("t") and str(a.get("i") or "").isdigit()],
+    )
+
+
 def revoquer_token(cfg: dict) -> dict:
     """Révoque le jeton 1-clic côté site (tolérant aux erreurs réseau)."""
     if not str(cfg.get("auth_token") or "").strip():

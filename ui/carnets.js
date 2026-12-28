@@ -25,6 +25,7 @@
     el("vue-biblio").hidden = v === "carnets";
     document.querySelector(".stats-grid").style.display = v === "carnets" ? "none" : "";
     el("free-panel").style.display = v === "carnets" ? "none" : "";
+    el("soir-panel").style.display = v === "carnets" ? "none" : "";
     for (const b of el("onglets").querySelectorAll("button")) {
       const ici = b.dataset.vue === v;
       b.setAttribute("aria-pressed", String(ici));
