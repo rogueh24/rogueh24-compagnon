@@ -312,6 +312,7 @@ function renderEtat(data) {
     el("count-autres").textContent = String(autres);
   }
   el("count-tests").textContent = String(data.matched_tests || 0);
+  el("count-tests-site").textContent = data.tests_count ? `/ ${data.tests_count}` : "";
 
   const banner = el("active-banner");
   if (data.active_game) {
