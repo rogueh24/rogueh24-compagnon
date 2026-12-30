@@ -50,7 +50,7 @@ from config import (
 )
 from detecteur import SuiveurSession, lister_processus_windows
 from fenetre_jeu import FenetreJeu, lire_raccourci
-from pont_obs import dock_repond, mettre_a_jour_jeu_obs
+from pont_obs import dock_repond, jeu_de_la_carte, mettre_a_jour_jeu_obs
 from scanner import scanner_tout
 
 
@@ -111,6 +111,9 @@ class EtatCompagnon:
         self.last_obs: dict | None = None
         self.obs_dernier_titre: str | None = None
         self.obs_dock_present: bool = False
+        self.console: dict | None = None      # jeu de console en direct sur la carte de capture
+        self.console_vue_a = 0.0
+        self.console_essai_a = 0.0
         self.gratuits: list[dict] = []
         self.gratuits_lus_a: float = 0.0
         self.soir_infos: dict = {}
@@ -341,13 +344,28 @@ class EtatCompagnon:
         except Exception:  # un scan raté ne doit pas arrêter la détection ; prochain essai dans 5 min
             pass
 
+    def regarder_console(self) -> None:
+        """Toutes les 15 s, si le dock OBS tourne. Une réponse manquée ne coupe pas la partie : il en faut quatre."""
+        with self.lock:
+            url = self.cfg.get("obs_dock_url", "http://127.0.0.1:8771")
+            if not (self.cfg.get("obs_bridge") or self.obs_dock_present) or time.time() - self.console_essai_a < 15:
+                return
+            self.console_essai_a = time.time()
+        jeu = jeu_de_la_carte(url)
+        with self.lock:
+            if jeu:
+                self.console, self.console_vue_a = jeu, time.time()
+            elif time.time() - self.console_vue_a > 55:
+                self.console = None
+
     def tick_detection(self) -> None:
         chemins = lister_processus_windows()
         self.relire_si_besoin(chemins)
+        self.regarder_console()
         with self.lock:
             jeux = list(self.jeux)
             cfg = dict(self.cfg)
-            actif, terminee = self.suiveur.mettre_a_jour(jeux, chemins)
+            actif, terminee = self.suiveur.mettre_a_jour(jeux, chemins, console=self.console)
             if terminee and terminee["minutes"] > 0:
                 cle = terminee["key"]
                 self.sessions[cle] = int(self.sessions.get(cle, 0)) + int(terminee["minutes"])
@@ -356,12 +374,13 @@ class EtatCompagnon:
                 self.historique = ajouter_historique(
                     self.historique,
                     cle,
-                    (jeu_meta or {}).get("title") or cle,
-                    (jeu_meta or {}).get("store") or "pc",
+                    (jeu_meta or {}).get("title") or terminee["title"] or cle,
+                    (jeu_meta or {}).get("store") or ("console" if cle.startswith("console:") else "pc"),
                     int(terminee["minutes"]),
                 )
                 sauvegarder_historique(self.historique)
-            titre_actif = actif["title"] if actif else None
+            # Le jeu de console vient du dock : le lui renvoyer figerait la catégorie du live.
+            titre_actif = actif["title"] if actif and actif.get("store") != "console" else None
             doit_obs = cfg.get("obs_bridge") and titre_actif and titre_actif != self.obs_dernier_titre
             # Jeu fermé après un envoi : on rend la main au dock (sinon le titre reste à l'écran).
             doit_rendre = not titre_actif and self.obs_dernier_titre is not None

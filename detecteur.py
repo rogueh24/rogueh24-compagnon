@@ -125,11 +125,11 @@ class SuiveurSession:
         self.exe_name: str = ""
         self.started_at: float = 0.0
 
-    def mettre_a_jour(self, jeux: list[dict], chemins_exe: list[str] | None = None, maintenant: float | None = None) -> tuple[dict | None, dict | None]:
-        """Met à jour la session. Retourne (session_active, session_terminee)."""
+    def mettre_a_jour(self, jeux: list[dict], chemins_exe: list[str] | None = None, maintenant: float | None = None, console=None) -> tuple[dict | None, dict | None]:
+        """Met à jour la session. Retourne (session_active, session_terminee). `console` : jeu vu par la carte de capture ; un jeu du PC passe avant."""
         now = time.time() if maintenant is None else maintenant
         procs = lister_processus_windows() if chemins_exe is None else chemins_exe
-        trouve = identifier_jeu_actif(procs, jeux)
+        trouve = identifier_jeu_actif(procs, jeux) or (console and {"game": console, "exe_name": "Carte de capture"})
         terminee = None
 
         nouvelle_cle = trouve["game"]["key"] if trouve else None

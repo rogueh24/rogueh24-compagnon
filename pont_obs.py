@@ -1,6 +1,7 @@
 """Pont optionnel vers le Dock OBS local (http://127.0.0.1:8771/)."""
 import json
 import re
+import unicodedata
 from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -36,6 +37,34 @@ def dock_repond(dock_url: str, timeout: float = 0.6) -> bool:
             return 200 <= resp.status < 300 and b"RH24_DOCK" in resp.read(65536)
     except (URLError, OSError, ValueError):
         return False
+
+
+def jeu_de_la_carte(dock_url: str) -> dict | None:
+    """Le jeu de console qui passe en direct par la carte de capture, d'après OBS et la catégorie du live. None sinon."""
+    base = str(dock_url or "").rstrip("/")
+    if not est_url_locale(base):
+        return None
+    try:
+        with urlopen(Request(f"{base}/api/obs"), timeout=5) as resp:   # le dock relit parfois Twitch avant de répondre
+            data = json.loads(resp.read(4096))
+        titre = " ".join(str(data.get("jeu") or "").split())[:120]
+    except (URLError, OSError, ValueError, AttributeError):
+        return None
+    cle = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", titre).encode("ascii", "ignore").decode().lower()).strip("-")
+    return {"key": f"console:{cle}", "store": "console", "store_id": "", "title": titre, "obs_dock_url": base} if cle else None
+
+
+def image_de_la_carte(dock_url: str) -> bytes:
+    """L'image PNG de la carte de capture, prise par OBS, ou b""."""
+    base = str(dock_url or "").rstrip("/")
+    if not est_url_locale(base):
+        return b""
+    try:
+        req = Request(f"{base}/api/obs-photo", data=b"{}", method="POST", headers={"Origin": base, "Content-Type": "application/json"})
+        with urlopen(req, timeout=9) as resp:
+            return resp.read(40_000_000)
+    except (URLError, OSError):
+        return b""
 
 
 def mettre_a_jour_jeu_obs(dock_url: str, titre_jeu: str | None) -> dict:

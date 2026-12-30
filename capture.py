@@ -8,6 +8,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 from detecteur import PROCESS_QUERY_LIMITED_INFORMATION, identifier_jeu_actif
+from pont_obs import image_de_la_carte
 
 U32 = ctypes.WinDLL("user32", use_last_error=True) if os.name == "nt" else None
 K32 = ctypes.WinDLL("kernel32", use_last_error=True) if os.name == "nt" else None
@@ -130,9 +131,24 @@ def _peindre(hwnd):
         U32.ReleaseDC(None, ecran)
 
 
+def _de_la_carte(jeu: dict):
+    """La console n'a pas de fenêtre ici : OBS donne l'image de la carte de capture, sans l'habillage du live."""
+    import io
+    from PIL import Image
+    octets = image_de_la_carte(jeu.get("obs_dock_url") or "http://127.0.0.1:8771")
+    if not octets:
+        raise ErreurCapture("OBS ne montre pas la console.")
+    img = Image.open(io.BytesIO(octets)).convert("RGB")
+    if image_vide(img):
+        raise ErreurCapture("Image noire.")
+    return img
+
+
 def capturer(jeu: dict, ramener: bool = True):
     """Image Pillow du jeu seul. `ramener` : remettre le jeu devant si besoin ; sinon, sa fenêtre est lue là où elle est."""
     from PIL import ImageGrab
+    if jeu.get("store") == "console":
+        return _de_la_carte(jeu)
     hwnd = fenetre_du_jeu(jeu)
     if not hwnd:
         raise ErreurCapture("La fenêtre du jeu est introuvable.")

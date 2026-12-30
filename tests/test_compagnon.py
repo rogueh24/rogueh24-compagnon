@@ -992,6 +992,62 @@ class TestBlocObsCache(unittest.TestCase):
         self.assertFalse(pont_obs.dock_repond("http://example.com:8771"))
 
 
+class TestConsole(unittest.TestCase):
+    """La Switch passe par la carte de capture : le jeu et les images viennent d'OBS, par le dock."""
+
+    def test_du_dock_au_carnet(self):
+        import io
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from unittest import mock
+        from PIL import Image
+        import capture
+        import serveur
+        from detecteur import SuiveurSession
+        from pont_obs import image_de_la_carte, jeu_de_la_carte
+        tampon = io.BytesIO()
+        Image.effect_noise((640, 360), 90).convert("RGB").save(tampon, "PNG")
+        dit = {"jeu": "Pokémon Écarlate"}
+
+        class Dock(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def _rend(self, corps):
+                self.send_response(200); self.end_headers(); self.wfile.write(corps)
+            def do_GET(self): self._rend(json.dumps(dit).encode())
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"])); self._rend(tampon.getvalue())
+        srv = HTTPServer(("127.0.0.1", 0), Dock)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{srv.server_port}"
+        try:
+            jeu = jeu_de_la_carte(url)
+            self.assertEqual((jeu["key"], jeu["store"], jeu["title"]), ("console:pokemon-ecarlate", "console", "Pokémon Écarlate"))
+            self.assertEqual(capture.capturer(jeu, ramener=False).size, (640, 360))
+            self.assertIsNone(jeu_de_la_carte("http://exemple.fr"))
+            self.assertEqual(image_de_la_carte("http://exemple.fr"), b"")
+            dit["jeu"] = ""
+            self.assertIsNone(jeu_de_la_carte(url))
+        finally:
+            srv.shutdown(); srv.server_close()
+        # Un jeu du PC passe avant la console ; le jeu de console ne repart pas vers le dock.
+        s = SuiveurSession(); pc = [{"key": "steam:1", "title": "PC", "install_dir": r"C:\Jeux\PC"}]
+        actif, _ = s.mettre_a_jour(pc, [], 1000, console=jeu)
+        self.assertEqual(actif["key"], jeu["key"])
+        actif, finie = s.mettre_a_jour(pc, [r"C:\Jeux\PC\pc.exe"], 1600, console=jeu)
+        self.assertEqual((actif["key"], finie["title"], finie["minutes"]), ("steam:1", "Pokémon Écarlate", 10))
+        e = serveur.EtatCompagnon.__new__(serveur.EtatCompagnon)
+        e.lock = threading.RLock(); e.cfg = {"obs_bridge": True}; e.jeux = []; e.suiveur = SuiveurSession(); e.obs_dernier_titre = None
+        e.obs_dock_present = True; e.console = None; e.console_vue_a = e.console_essai_a = 0.0
+        with mock.patch.object(serveur, "lister_processus_windows", return_value=[]), mock.patch.object(e, "relire_si_besoin"), \
+             mock.patch.object(serveur, "jeu_de_la_carte", return_value=jeu) as lu, mock.patch.object(serveur, "mettre_a_jour_jeu_obs") as envoi:
+            e.tick_detection(); e.tick_detection()
+            self.assertEqual((e.suiveur.active_key, lu.call_count, envoi.call_count), (jeu["key"], 1, 0))
+            lu.return_value = None; e.console_essai_a = 0; e.tick_detection()
+            self.assertEqual(e.suiveur.active_key, jeu["key"])          # une réponse manquée ne coupe pas
+            e.console_essai_a = 0; e.console_vue_a -= 60; e.tick_detection()
+            self.assertIsNone(e.suiveur.active_key)
+
+
 class TestObsRendLaMain(unittest.TestCase):
     """Live du 21/12/2026 : Wallpaper Engine pris pour le jeu, et titre resté sur le stream."""
 
@@ -1024,7 +1080,7 @@ class TestObsRendLaMain(unittest.TestCase):
         appels = []
         actif = {"title": "Valor Mortis"}
         with patch.object(serveur, "mettre_a_jour_jeu_obs", lambda url, t: appels.append(t) or {"ok": True}), \
-             patch.object(etat.suiveur, "mettre_a_jour", lambda jeux, chemins=None: (actif["title"] and {"title": actif["title"]}, None)):
+             patch.object(etat.suiveur, "mettre_a_jour", lambda jeux, chemins=None, console=None: (actif["title"] and {"title": actif["title"]}, None)):
             etat.tick_detection()
             actif["title"] = None
             etat.tick_detection()
