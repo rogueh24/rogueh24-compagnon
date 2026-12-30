@@ -28,6 +28,7 @@ Application Windows autonome pour relier votre bibliothèque de jeux PC à votre
 - **Synchro Backlog** : communique avec les endpoints REST `rogueh24/v1/compagnon/ping` et `/sync` de `rogueh24-ultimate` (actifs en ligne depuis **`v6.10.466`**) via un **Mot de passe d'application WordPress** (stocké localement dans `%APPDATA%\Rogueh24Compagnon\config.json`, jamais renvoyé au navigateur ni commité).
 - **Démarrage avec Windows (opt-in)** : case à cocher dans les réglages ou dans le menu du systray (inscrit `Rogueh24-Compagnon.exe --minimized` dans `HKCU\...\Run`, sans droits admin).
 - **Carnets de test (v0.9.0)** : pour les comptes qui écrivent des tests sur le site. En jeu, Ctrl+Alt+C garde une capture et Ctrl+Alt+N une note ; en mode automatique, l'IA du site regarde le jeu toutes les 3 minutes et garde les bonnes images, annotées. « Vider » envoie dans la corbeille Windows.
+- **Jeux de console (v0.9.7)** : avec le dock OBS et une carte de capture, le jeu de console diffusé ou enregistré compte aussi, et ses captures vont au carnet.
 - **Pont OBS (optionnel)** : met à jour uniquement la clé `jeu` dans le dock OBS local (`http://127.0.0.1:8771/`) sans écraser les autres réglages. Ce réglage n'apparaît que si le pont est déjà activé ou si un dock OBS répond sur votre PC.
 
 ## Lancer depuis les sources / Compiler le `.exe`
