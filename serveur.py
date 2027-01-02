@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import autostart
 import carnet
+import compte_windows
 import maj
 import soir
 from client_site import (
@@ -27,6 +28,7 @@ from client_site import (
     charger_index_tests,
     infos_soir,
     marquer_possedes,
+    origine_url,
     ping,
     revoquer_token,
     sync_games,
@@ -36,6 +38,7 @@ from client_site import (
 )
 from config import (
     APP_VERSION,
+    DEFAUT_CONFIG,
     ajouter_historique,
     charger_config,
     charger_historique,
@@ -499,6 +502,11 @@ class EtatCompagnon:
                 nouvelle["app_password"] = ""
             elif isinstance(payload.get("app_password"), str) and payload["app_password"] != "":
                 nouvelle["app_password"] = payload["app_password"]
+            if origine_url(nouvelle["site_url"] or DEFAUT_CONFIG["site_url"]) != origine_url(self.cfg.get("site_url")):
+                # Les identifiants d'un site ne partent jamais vers un autre
+                nouvelle["auth_token"] = nouvelle["auth_user"] = ""
+                if not payload.get("app_password"):
+                    nouvelle["app_password"] = ""
             self.cfg = sauvegarder_config(nouvelle)
             doit_rescan = bool(self.cfg.get("include_uninstalled", True)) != ancien_inclure
             pub = config_publique(self.cfg)
@@ -591,6 +599,9 @@ class EtatCompagnon:
 def creer_handler(etat: EtatCompagnon, port: int):
     hotes = {f"127.0.0.1:{port}", f"localhost:{port}"}
     origines = {f"http://{h}" for h in hotes}
+    # Liste fixe : sous Windows, un chemin tiré de l'adresse (« //hote/partage ») serait contacté avant d'être refusé
+    fichiers = {"/ui/" + f.relative_to(UI_DIR).as_posix(): f for f in UI_DIR.rglob("*") if f.is_file()}
+    fichiers["/"] = fichiers["/index.html"] = UI_DIR / "index.html"
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
@@ -621,6 +632,9 @@ def creer_handler(etat: EtatCompagnon, port: int):
                 return
             parts = urlsplit(self.path)
             chemin = parts.path
+            # Une autre page web ne déclenche rien ici, sauf ouvrir l'accueil ou revenir de la connexion
+            if chemin not in ("/", "/index.html", "/auth/callback") and self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+                return self._envoyer(403, b"Refuse", "text/plain; charset=utf-8")
             if chemin == "/auth/callback":
                 qs = parse_qs(parts.query)
                 token = (qs.get("token") or [""])[0]
@@ -660,17 +674,8 @@ def creer_handler(etat: EtatCompagnon, port: int):
                 return self._envoyer(200, f.read_bytes(), "image/jpeg") if f else self._envoyer(404, b"Introuvable", "text/plain; charset=utf-8")
             if chemin == "/api/update":
                 return self._envoyer_json(200, etat.verifier_update())
-            if chemin == "/api/update/verifier":
-                return self._envoyer_json(200, etat.verifier_update(forcer=True))
-            if chemin in ("/", "/index.html"):
-                f = UI_DIR / "index.html"
-            elif chemin.startswith("/ui/"):
-                f = (UI_DIR / chemin[4:]).resolve()
-                if UI_DIR not in f.parents:
-                    return self._envoyer(403, b"Refuse", "text/plain; charset=utf-8")
-            else:
-                return self._envoyer(404, b"Introuvable", "text/plain; charset=utf-8")
-            if not f.is_file():
+            f = fichiers.get(chemin)
+            if f is None:
                 return self._envoyer(404, b"Introuvable", "text/plain; charset=utf-8")
             self._envoyer(200, f.read_bytes(), TYPES.get(f.suffix, "application/octet-stream"))
 
@@ -720,6 +725,8 @@ def creer_handler(etat: EtatCompagnon, port: int):
                 return self._envoyer_json(200, etat.demarrer_auth_navigateur(open_browser=ouvrir))
             if chemin == "/api/auth/logout":
                 return self._envoyer_json(200, etat.deconnecter_token())
+            if chemin == "/api/update/verifier":
+                return self._envoyer_json(200, etat.verifier_update(forcer=True))
             if chemin == "/api/update/install":
                 return self._envoyer_json(200, etat.installer_mise_a_jour())
             if chemin == "/api/sync":
@@ -749,6 +756,9 @@ def creer_handler(etat: EtatCompagnon, port: int):
 
 class Serveur(ThreadingHTTPServer):
     allow_reuse_address = False
+
+    def verify_request(self, request, client_address):
+        return compte_windows.meme_compte(client_address[1], self.server_address[1])
 
 
 def boucle_detection(etat: EtatCompagnon, stop_event: threading.Event):

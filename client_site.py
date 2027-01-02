@@ -12,7 +12,7 @@ import unicodedata
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener, urlopen
 
 def _contexte_ssl() -> ssl.SSLContext:
     """Certificats de certifi : le magasin par défaut de Python rate la chaîne de GitHub sur
@@ -156,6 +156,29 @@ def verifier_url_securisee(site_url: str) -> tuple[bool, str]:
     return False, "HTTPS requis hors localhost/127.0.0.1 pour protéger le Mot de passe d'application."
 
 
+def origine_url(url: str) -> tuple[str, str, int | None]:
+    """Schéma, hôte et port : ce qui distingue un site d'un autre."""
+    p = urlsplit(str(url or "").strip())
+    try:
+        port = p.port
+    except ValueError:
+        port = -1
+    schema = p.scheme.lower()
+    return schema, (p.hostname or "").lower(), port or {"https": 443, "http": 80}.get(schema)
+
+
+class _RedirectionMemeSite(HTTPRedirectHandler):
+    """urllib garde Authorization en suivant une redirection : ne jamais le porter à un autre site."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if origine_url(newurl) != origine_url(req.full_url):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OUVREUR = build_opener(HTTPSHandler(context=SSL_CTX), _RedirectionMemeSite)
+
+
 def _headers_auth(cfg: dict) -> dict[str, str]:
     tok = str(cfg.get("auth_token") or "").strip()
     if tok:
@@ -191,7 +214,7 @@ def _appel_rest(cfg: dict, methode: str, chemin: str, corps: dict | None = None,
     data = json.dumps(corps).encode("utf-8") if corps is not None else None
     req = Request(url, data=data, headers=_headers_auth(cfg), method=methode)
     try:
-        with urlopen(req, context=SSL_CTX, timeout=delai) as resp:
+        with _OUVREUR.open(req, timeout=delai) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             return json.loads(raw)
     except HTTPError as err:

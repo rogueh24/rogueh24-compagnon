@@ -712,8 +712,7 @@ function renderHistorique(hist) {
 
 async function verifierMiseAJour(forcer = false) {
   try {
-    const resp = await fetch(forcer ? "/api/update/verifier" : "/api/update");
-    const data = await resp.json();
+    const data = forcer ? await apiPost("/api/update/verifier") : await (await fetch("/api/update")).json();
     const info = el("info-maj");
     if (info && data) {
       if (!data.ok) info.textContent = "vérification impossible (hors ligne ?)";
